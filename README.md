@@ -1410,10 +1410,6 @@ For questions, suggestions, collaboration, or project-related discussions, pleas
 
 ---
 
-# GigArmour
 
-**AI-powered parametric income protection for India's gig delivery workers.**
----
-
-## Built With lots of love...:)**  
+## Built With lots of love...
 **Mani Mishra/AM**
