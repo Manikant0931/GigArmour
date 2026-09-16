@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f4f4f5;
+    color: #18181b;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  html.dark body {
+    background-color: #0b0c0e;
+    color: #f4f4f5;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+@layer components {
+  .card-premium {
+    @apply rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors duration-150 dark:border-zinc-800 dark:bg-[#131519] dark:shadow-none;
+  }
+
+  /* Classic solid charcoal panel — zero multi-color gradients */
+  .card-dark {
+    @apply relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#14161a] text-zinc-100 shadow-sm dark:border-zinc-800 dark:bg-[#111317];
+  }
+
+  .input-premium {
+    @apply w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors duration-150 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700 dark:bg-[#0b0c0e] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#f97316] dark:focus:ring-[#f97316]/20;
+  }
+
+  /* Primary charcoal button (light) / crisp white button (dark) */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-zinc-800 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white;
+  }
+
+  /* Accent action button matching logo's rider orange */
+  .btn-emerald {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-[#ea580c] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[#c2410c] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f97316] dark:text-zinc-950 dark:hover:bg-[#fb923c];
+  }
+
+  /* Classic outlined secondary button */
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm font-semibold text-zinc-800 shadow-[0_1px_1px_rgba(0,0,0,0.03)] transition-all duration-150 hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-[#1a1d23] dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-[#22262e] dark:hover:text-white;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

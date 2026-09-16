@@ -1,0 +1,154 @@
+const mongoose = require("mongoose");
+
+const claimSchema = new mongoose.Schema(
+  {
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    policyId: { type: mongoose.Schema.Types.ObjectId, ref: "Policy", required: true },
+
+    // Trigger identification
+    triggerType: {
+      type: String,
+      enum: [
+        "heavy_rain",
+        "extreme_heat",
+        "flood_risk",
+        "low_visibility",
+        "aqi_spike"
+      ],
+      required: true
+    },
+    triggerSource: {
+      type: String,
+      enum: ["automated", "manual_check", "admin_simulator"],
+      default: "automated"
+    },
+    triggerValue: { type: Number, required: true },
+    threshold: { type: Number, required: true },
+    thresholdSnapshot: { type: mongoose.Schema.Types.Mixed },
+    weatherSnapshot: { type: mongoose.Schema.Types.Mixed },
+
+    // Deduplication
+    dedupKey: { type: String, index: true, sparse: true },
+
+    // Claim amount
+    claimAmount: { type: Number, required: true },
+    payoutAmount: { type: Number }, // backwards-compat alias for claimAmount
+
+    // Adjudication status (claim lifecycle)
+    status: {
+      type: String,
+      enum: [
+        "pending_approval",
+        "under_review",
+        "approved",
+        "rejected",
+        "paid"
+      ],
+      default: "pending_approval",
+      index: true
+    },
+
+    // Payout disbursement status (separate from adjudication)
+    paymentStatus: {
+      type: String,
+      enum: ["awaiting_approval", "awaiting_upi", "queued", "processing", "processed", "failed"],
+      default: "awaiting_approval",
+      index: true
+    },
+    fraudRecommendation: {
+      type: String,
+      enum: ["fast_track_approve", "review_carefully", "high_risk_hold"]
+    },
+    fundApproval: {
+      status: {
+        type: String,
+        enum: ["pending", "approved", "rejected"],
+        default: "pending"
+      },
+      approvedAmount: { type: Number, default: 0 },
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+      reviewedByName: { type: String, default: null },
+      reviewedAt: { type: Date, default: null },
+      adminNote: { type: String, default: "" }
+    },
+    payoutBreakdown: {
+      totalAmount: { type: Number, default: 0 },
+      paidAmount: { type: Number, default: 0 }
+    },
+
+    // Fraud risk scoring (0-100)
+    fraudRiskScore: { type: Number, min: 0, max: 100, index: true },
+    riskScore: { type: Number, min: 0, max: 100 }, // backwards-compat alias
+    fraudFlags: [{ type: String }], // human-readable flag summaries
+
+    // Structured fraud assessment (internal, sanitized for rider responses)
+    fraudAssessment: {
+      layerScores: {
+        gps: { type: Number, default: 0 },
+        behavioral: { type: Number, default: 0 },
+        network: { type: Number, default: 0 }
+      },
+      signals: [
+        {
+          code: { type: String },
+          layer: {
+            type: String,
+            enum: ["gps", "behavioral", "network"]
+          },
+          severity: {
+            type: String,
+            enum: ["low", "medium", "high"]
+          },
+          points: { type: Number },
+          detail: { type: String }
+        }
+      ],
+      evaluatedAt: { type: Date }
+    },
+
+    // Appeal tracking
+    appeal: {
+      isAppealed: { type: Boolean, default: false },
+      reason: { type: String },
+      evidenceNotes: { type: String },
+      submittedAt: { type: Date },
+      decision: {
+        type: String,
+        enum: ["none", "pending", "overturned", "upheld"],
+        default: "none"
+      },
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      reviewedAt: { type: Date },
+      adminNote: { type: String }
+    },
+
+    // Status transition timeline (append-only)
+    statusHistory: [
+      {
+        status: { type: String, required: true },
+        actorRole: {
+          type: String,
+          enum: ["system", "rider", "admin"],
+          required: true
+        },
+        actorId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        title: { type: String, required: true },
+        note: { type: String },
+        timestamp: { type: Date, default: Date.now }
+      }
+    ],
+
+    // Payout identifiers
+    razorpayPayoutId: { type: String },
+    payoutSentAt: { type: Date },
+    utr: { type: String, default: null }
+  },
+  { timestamps: true }
+);
+
+// Indexes for common queries
+claimSchema.index({ userId: 1, status: 1 });
+claimSchema.index({ status: 1, createdAt: -1 });
+claimSchema.index({ "fraudRiskScore": 1 });
+
+module.exports = mongoose.model("Claim", claimSchema);
