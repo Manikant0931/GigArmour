@@ -78,17 +78,9 @@ const Navbar = () => {
               />
             </>
           ) : (
-            <div className="flex items-center gap-2">
-              <NavLink
-                to="/login"
-                className="rounded-lg px-3.5 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
-              >
-                Sign in
-              </NavLink>
-              <NavLink to="/register" className="btn-primary py-2">
-                Get started
-              </NavLink>
-            </div>
+            <NavLink to="/register" className="btn-primary px-4 py-2 text-sm">
+              Get started
+            </NavLink>
           )}
         </div>
       </div>

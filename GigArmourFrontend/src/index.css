@@ -23,14 +23,37 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #f4f4f5;
+    background-color: #f6f6f7;
     color: #18181b;
     transition: background-color 180ms ease, color 180ms ease;
   }
 
   html.dark body {
-    background-color: #0b0c0e;
+    background-color: #090a0c;
     color: #f4f4f5;
+  }
+
+  ::selection {
+    background-color: rgba(234, 88, 12, 0.18);
+    color: inherit;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #d4d4d8;
+    border-radius: 9999px;
+  }
+
+  html.dark ::-webkit-scrollbar-thumb {
+    background: #27272a;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -45,31 +68,31 @@
 
 @layer components {
   .card-premium {
-    @apply rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors duration-150 dark:border-zinc-800 dark:bg-[#131519] dark:shadow-none;
+    @apply rounded-2xl border border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_-18px_rgba(0,0,0,0.12)] transition-all duration-200 dark:border-zinc-800/90 dark:bg-[#121418] dark:shadow-[0_1px_0_rgba(255,255,255,0.03)_inset];
   }
 
   /* Classic solid charcoal panel — zero multi-color gradients */
   .card-dark {
-    @apply relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#14161a] text-zinc-100 shadow-sm dark:border-zinc-800 dark:bg-[#111317];
+    @apply relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#14161a] text-zinc-100 shadow-[0_12px_32px_-20px_rgba(0,0,0,0.55)] dark:border-zinc-800 dark:bg-[#0f1115];
   }
 
   .input-premium {
-    @apply w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors duration-150 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700 dark:bg-[#0b0c0e] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#f97316] dark:focus:ring-[#f97316]/20;
+    @apply w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition-all duration-150 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700/90 dark:bg-[#090a0c] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#f97316] dark:focus:ring-[#f97316]/20;
   }
 
   /* Primary charcoal button (light) / crisp white button (dark) */
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-zinc-800 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] transition-all duration-150 hover:bg-zinc-800 hover:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.3)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white;
   }
 
   /* Accent action button matching logo's rider orange */
   .btn-emerald {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-[#ea580c] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[#c2410c] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f97316] dark:text-zinc-950 dark:hover:bg-[#fb923c];
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-[#ea580c] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(234,88,12,0.28)] transition-all duration-150 hover:bg-[#c2410c] hover:shadow-[0_6px_16px_-6px_rgba(234,88,12,0.45)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f97316] dark:text-zinc-950 dark:hover:bg-[#fb923c];
   }
 
   /* Classic outlined secondary button */
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm font-semibold text-zinc-800 shadow-[0_1px_1px_rgba(0,0,0,0.03)] transition-all duration-150 hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-[#1a1d23] dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-[#22262e] dark:hover:text-white;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm font-semibold text-zinc-800 shadow-[0_1px_1px_rgba(0,0,0,0.03)] transition-all duration-150 hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700/90 dark:bg-[#191c22] dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-[#22262e] dark:hover:text-white;
   }
 }
 

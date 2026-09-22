@@ -112,24 +112,19 @@ const Landing = () => {
             <div className="mt-8 flex flex-wrap items-center gap-3">
               {isSignedIn ? (
                 <>
-                  <Link to="/dashboard" className="btn-primary px-6 py-3.5 text-sm">
+                  <Link to="/dashboard" className="btn-primary px-6 py-3 text-sm">
                     Go to dashboard
                     <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <Link to="/policy" className="btn-secondary px-6 py-3.5 text-sm">
+                  <Link to="/policy" className="btn-secondary px-5 py-3 text-sm">
                     View my policy
                   </Link>
                 </>
               ) : (
-                <>
-                  <Link to="/register" className="btn-primary px-6 py-3.5 text-sm">
-                    Get insured now
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                  <Link to="/login" className="btn-secondary px-6 py-3.5 text-sm">
-                    Sign in to dashboard
-                  </Link>
-                </>
+                <Link to="/register" className="btn-primary px-6 py-3.5 text-sm">
+                  Get started
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
               )}
             </div>
 
@@ -456,30 +451,22 @@ const Landing = () => {
             <div className="flex flex-wrap gap-3">
               {isSignedIn ? (
                 <>
-                  <Link to="/dashboard" className="btn-emerald px-6 py-3.5 text-sm">
+                  <Link to="/dashboard" className="btn-emerald px-6 py-3 text-sm">
                     Go to dashboard
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                   <Link
                     to="/claims"
-                    className="inline-flex items-center justify-center rounded-xl border border-white/20 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/15"
+                    className="inline-flex items-center justify-center rounded-lg border border-zinc-600 bg-zinc-800/80 px-5 py-3 text-sm font-semibold text-white transition hover:border-zinc-400 hover:bg-zinc-700"
                   >
                     View claims
                   </Link>
                 </>
               ) : (
-                <>
-                  <Link to="/register" className="btn-emerald px-6 py-3.5 text-sm">
-                    Create free account
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                  <Link
-                    to="/login"
-                    className="inline-flex items-center justify-center rounded-xl border border-white/20 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/15"
-                  >
-                    Sign in
-                  </Link>
-                </>
+                <Link to="/register" className="btn-emerald px-6 py-3 text-sm">
+                  Get started
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
               )}
             </div>
           </div>
