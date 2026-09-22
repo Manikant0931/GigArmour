@@ -31,9 +31,8 @@ const Login = () => {
           <h1 className="font-display mt-3 text-4xl font-bold leading-tight text-white">
             Your earnings shield is always on watch.
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-zinc-300">
-            Monitor active weekly coverage, check live weather triggers in your
-            delivery city, and track verified claim payouts in one place.
+          <p className="mt-3 text-sm leading-relaxed text-zinc-300">
+            Track weekly cover, live triggers, and payouts.
           </p>
           <ul className="mt-8 space-y-3 text-sm text-zinc-200">
             {[

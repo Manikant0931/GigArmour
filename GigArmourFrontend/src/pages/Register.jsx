@@ -31,9 +31,8 @@ const Register = () => {
           <h1 className="font-display mt-3 text-4xl font-bold leading-tight text-white">
             Protect every shift against bad weather.
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-zinc-300">
-            Set up your rider profile in under a minute and choose a weekly plan
-            tailored for {platforms.length > 0 ? platforms.join(", ") : "gig delivery"} partners.
+          <p className="mt-3 text-sm leading-relaxed text-zinc-300">
+            Weekly weather cover for {platforms.length > 0 ? platforms.join(", ") : "delivery"} riders.
           </p>
           <ul className="mt-8 space-y-3 text-sm text-zinc-200">
             {[

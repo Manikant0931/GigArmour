@@ -499,7 +499,7 @@ const Dashboard = () => {
 
               {planSelectionDisabled && (
                 <p className="mt-3 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  Plan selection is locked while your current weekly policy is active.
+                  Locked while policy is active.
                 </p>
               )}
 
@@ -734,7 +734,7 @@ const Dashboard = () => {
                 Active Policy Coverage &amp; Live Weather
               </h2>
               <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                Run an on-demand check using real-time Tomorrow.io telemetry for your GPS coordinates.
+                On-demand live GPS weather check.
               </p>
             </div>
             <button
@@ -853,7 +853,7 @@ const Dashboard = () => {
                 Recent Claims
               </h2>
               <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                Latest disruption claims triggered under your active coverage.
+                Latest triggered claims.
               </p>
             </div>
             <Link
@@ -871,7 +871,7 @@ const Dashboard = () => {
                   No claims filed yet.
                 </p>
                 <p className="mt-1 text-xs text-zinc-400">
-                  Claims generate automatically when severe weather hits your zone.
+                  Claims auto-trigger on severe weather.
                 </p>
               </div>
             ) : (

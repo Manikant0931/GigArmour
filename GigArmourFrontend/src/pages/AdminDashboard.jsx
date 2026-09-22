@@ -417,7 +417,7 @@ const AdminDashboard = () => {
               Admin Dashboard
             </h1>
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
-              Adjudicate claims, run bulk low-risk approvals, manage roles, inspect fraud scores, and review audit logs.
+              Claims, approvals, roles, and audit logs.
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -997,7 +997,7 @@ const AdminDashboard = () => {
                 Immutable Admin Audit Log
               </h2>
               <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                Every fund approval, rejection, bulk action, simulation, and role update is recorded here.
+                History of all admin actions.
               </p>
             </div>
             <div className="overflow-x-auto">

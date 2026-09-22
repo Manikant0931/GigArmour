@@ -91,8 +91,8 @@ const PolicyPage = () => {
           <h1 className="font-display mt-1 text-3xl font-bold text-zinc-950 dark:text-white">
             Your Policy
           </h1>
-          <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-            Review your active weekly coverage period, premium paid, and guaranteed trigger payouts.
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            Weekly coverage and guaranteed trigger payouts.
           </p>
         </div>
 
@@ -143,7 +143,7 @@ const PolicyPage = () => {
                   Covered Triggers &amp; Payouts
                 </h3>
                 <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  Each trigger is verified automatically against live Tomorrow.io telemetry.
+                  Verified live via Tomorrow.io.
                 </p>
               </div>
               <div className="overflow-x-auto">
@@ -193,7 +193,7 @@ const PolicyPage = () => {
               No active policy yet
             </h3>
             <p className="mt-2 max-w-sm text-sm text-zinc-500 dark:text-zinc-400">
-              Activate a weekly plan from your dashboard to unlock live weather protection and payout guarantees.
+              Activate a weekly plan on your dashboard to see coverage here.
             </p>
             <Link to="/dashboard" className="btn-primary mt-6">
               Choose a weekly plan

@@ -105,10 +105,8 @@ const Landing = () => {
               Income protection for every rain, heat, and smog shift.
             </h1>
 
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-zinc-600 dark:text-zinc-300 sm:text-lg">
-              GigArmour automatically watches real-time weather and air quality
-              around your delivery zone, turning verified disruptions into fast
-              weekly income protection — zero paperwork required.
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-zinc-600 dark:text-zinc-300">
+              Automatic weather-triggered income cover for delivery workers. Zero paperwork.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -231,18 +229,18 @@ const Landing = () => {
           {[
             {
               icon: Zap,
-              title: "Parametric Auto-Detection",
-              desc: "No claim forms or waiting on surveys — live thresholds trigger claims automatically."
+              title: "Auto-Detection",
+              desc: "Live weather thresholds trigger claims automatically."
             },
             {
               icon: Lock,
               title: "4-Layer Fraud Shield",
-              desc: "Automated risk scoring and explicit admin approval protect every payout."
+              desc: "Risk scoring and admin approval protect every payout."
             },
             {
               icon: Wallet,
-              title: "Transparent Weekly Pricing",
-              desc: "Live quotes pulled directly from our pricing engine with itemized payout guarantees."
+              title: "Weekly Pricing",
+              desc: "Clear, risk-adjusted quotes with fixed payout tables."
             }
           ].map(({ icon: Icon, title, desc }) => (
             <div key={title} className="card-premium flex items-start gap-4 p-5">
@@ -274,18 +272,18 @@ const Landing = () => {
             {[
               {
                 step: "01",
-                title: "Activate weekly cover",
-                desc: "Choose any live plan tier with transparent, risk-adjusted weekly pricing from our database."
+                title: "Pick a plan",
+                desc: "Choose a weekly tier based on your city and shift."
               },
               {
                 step: "02",
-                title: "Real-time weather monitoring",
-                desc: "We continuously track live rainfall, heat, visibility, and AQI signals around your work zone."
+                title: "Live monitoring",
+                desc: "We track rain, heat, visibility, and AQI in your zone."
               },
               {
                 step: "03",
-                title: "Verified UPI payouts",
-                desc: "When thresholds breach, claims auto-generate, pass fraud screening, and disburse to UPI after approval."
+                title: "Get paid",
+                desc: "Verified claims pay directly to your UPI or bank."
               }
             ].map((item) => (
               <div
@@ -451,9 +449,8 @@ const Landing = () => {
               <h2 className="font-display text-3xl font-bold text-white sm:text-4xl">
                 Protect next week&apos;s earnings today.
               </h2>
-              <p className="mt-3 text-sm text-zinc-300 sm:text-base">
-                Available across {platforms.length > 0 ? platforms.join(", ") : "supported delivery platforms"}{" "}
-                in {citiesCount > 0 ? `${citiesCount} monitored cities` : "supported cities"}.
+              <p className="mt-2 text-sm text-zinc-300">
+                {platforms.length > 0 ? platforms.join(", ") : "All major platforms"} · {citiesCount > 0 ? `${citiesCount} cities` : "India"}
               </p>
             </div>
             <div className="flex flex-wrap gap-3">

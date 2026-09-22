@@ -205,7 +205,7 @@ const ProfileCard = ({ profileUser, onProfileUpdated }) => {
               </div>
             ) : (
               <p className="mt-2 text-xs text-zinc-800 dark:text-zinc-200">
-                Add your UPI ID or complete bank details so approved funds transfer directly to your account.
+                Add UPI or bank details to receive payouts.
               </p>
             )}
           </div>
@@ -611,7 +611,7 @@ const PayoutDetailsModal = ({ profileUser, onClose, onSaved }) => {
               Payout Account Details
             </h3>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
-              Admin-approved funds transfer directly here via RazorpayX.
+              Used for direct approved payouts.
             </p>
           </div>
           <button

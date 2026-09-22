@@ -75,8 +75,8 @@ const ClaimsPage = () => {
             <h1 className="font-display mt-1 text-3xl font-bold text-zinc-950 dark:text-white">
               Your Claims
             </h1>
-            <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-              Track automatically triggered claims, verification notes, and UPI payouts.
+            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+              Track triggered claims and payouts.
             </p>
           </div>
           <button
@@ -196,8 +196,8 @@ const ClaimsPage = () => {
               </p>
               <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
                 {filter === "all"
-                  ? "Claims appear automatically when severe weather triggers are detected near your location."
-                  : "Adjust your filter to view more claims."}
+                  ? "Claims appear automatically when weather thresholds trigger."
+                  : "Try another filter."}
               </p>
             </div>
           ) : (

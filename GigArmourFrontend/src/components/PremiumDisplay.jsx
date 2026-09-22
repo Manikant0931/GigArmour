@@ -19,7 +19,7 @@ const PremiumDisplay = ({ amount, tier }) => {
         <span className="text-sm font-medium text-zinc-300">/ week</span>
       </div>
       <p className="mt-2 text-xs text-zinc-300">
-        Dynamic pricing from city exposure &amp; real-time weather
+        Live city &amp; weather pricing
       </p>
     </div>
   );
