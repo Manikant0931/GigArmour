@@ -24,7 +24,9 @@ const requiredEnv = ["MONGO_URI", "CLERK_SECRET_KEY", "CLERK_PUBLISHABLE_KEY"];
 const missingEnv = requiredEnv.filter((key) => !process.env[key]);
 if (missingEnv.length) {
   console.error(`[Startup] Missing required environment variables: ${missingEnv.join(", ")}`);
-  process.exit(1);
+  if (!process.env.VERCEL) {
+    process.exit(1);
+  }
 }
 if (!process.env.RAZORPAY_ACCOUNT_NUMBER) {
   console.warn("[Startup] RAZORPAY_ACCOUNT_NUMBER is optional for startup but required to release approved payouts");
@@ -113,6 +115,30 @@ app.post("/api/payout/webhook", express.raw({ type: "application/json" }), async
 });
 app.use(express.json({ limit: "3mb" }));
 
+// Ensure DB connection & seed migration once per serverless cold start
+let seededOnce = false;
+const ensureDB = async () => {
+  await connectDB();
+  if (!seededOnce) {
+    seededOnce = true;
+    try {
+      await seedPolicyPlans();
+    } catch (error) {
+      console.error("Migration failed:", error.message);
+    }
+  }
+};
+
+app.use(async (req, res, next) => {
+  if (req.path === "/") return next();
+  try {
+    await ensureDB();
+    return next();
+  } catch (error) {
+    return res.status(500).json({ message: "Database connection unavailable" });
+  }
+});
+
 // Health check endpoint - for Vercel/Railway monitoring
 app.get("/", (req, res) => {
   res.json({ 
@@ -162,49 +188,46 @@ const PORT = process.env.PORT || 5000;
 let httpServer;
 let triggerTask;
 
-connectDB().then(async () => {
-  // Run migrations
-  try {
-    await seedPolicyPlans();
-  } catch (error) {
-    console.error("Migration failed:", error.message);
-  }
+if (!process.env.VERCEL) {
+  ensureDB().then(() => {
+    const checkTriggersForAll = async () => {
+      const today = new Date();
+      const userIds = await Policy.find({
+        status: "active",
+        weekEndDate: { $gt: today }
+      }).distinct("userId");
 
-  const checkTriggersForAll = async () => {
-    const today = new Date();
-    const userIds = await Policy.find({
-      status: "active",
-      weekEndDate: { $gt: today }
-    }).distinct("userId");
+      for (const userId of userIds) {
+        await triggerEngine.checkTriggersForUser(userId);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
 
-    for (const userId of userIds) {
-      await triggerEngine.checkTriggersForUser(userId);
-      await new Promise((resolve) => setTimeout(resolve, 500));
+    triggerTask = cron.schedule("*/30 * * * *", async () => {
+      try {
+        await checkTriggersForAll();
+      } catch (error) {
+        console.error("Trigger check failed:", error.message);
+      }
+    });
+
+    httpServer = app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  });
+
+  const shutdown = async (signal) => {
+    console.log(`[Shutdown] Received ${signal}`);
+    if (triggerTask) triggerTask.stop();
+    if (httpServer) {
+      await new Promise((resolve) => httpServer.close(resolve));
     }
+    await mongoose.connection.close();
+    process.exit(0);
   };
 
-  triggerTask = cron.schedule("*/30 * * * *", async () => {
-    try {
-      await checkTriggersForAll();
-    } catch (error) {
-      console.error("Trigger check failed:", error.message);
-    }
-  });
+  process.once("SIGINT", () => shutdown("SIGINT"));
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+}
 
-  httpServer = app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-  });
-});
-
-const shutdown = async (signal) => {
-  console.log(`[Shutdown] Received ${signal}`);
-  if (triggerTask) triggerTask.stop();
-  if (httpServer) {
-    await new Promise((resolve) => httpServer.close(resolve));
-  }
-  await mongoose.connection.close();
-  process.exit(0);
-};
-
-process.once("SIGINT", () => shutdown("SIGINT"));
-process.once("SIGTERM", () => shutdown("SIGTERM"));
+module.exports = app;
