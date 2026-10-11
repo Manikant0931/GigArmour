@@ -7,6 +7,7 @@ import {
   CloudRain,
   Droplets,
   Eye,
+  LocateFixed,
   MapPin,
   RefreshCw,
   ShieldCheck,
@@ -16,7 +17,7 @@ import {
 } from "lucide-react";
 
 import api from "../api/axios";
-import { getAccurateLocation, reverseGeocode as reverseGeocodeCoords } from "../utils/location";
+import { formatAccuracy, getAccurateLocation, reverseGeocode as reverseGeocodeCoords } from "../utils/location";
 import Navbar from "../components/Navbar";
 import ProfileCard from "../components/ProfileCard";
 import WeatherTriggerPanel from "../components/WeatherTriggerPanel";
@@ -88,7 +89,6 @@ const Dashboard = () => {
   const [isChecking, setIsChecking] = useState(false);
   const [weatherSnapshot, setWeatherSnapshot] = useState(null);
   const [availablePlans, setAvailablePlans] = useState([]);
-  const [cityOptions, setCityOptions] = useState([]);
   const [platformOptions, setPlatformOptions] = useState([]);
   const [defaultPlanKey, setDefaultPlanKey] = useState("");
   const [policyForm, setPolicyForm] = useState({
@@ -99,7 +99,9 @@ const Dashboard = () => {
     workHoursPerDay: "",
     plan: ""
   });
-  const [detectedCity, setDetectedCity] = useState("");
+  const [isLocatingPolicy, setIsLocatingPolicy] = useState(false);
+  const [detectedCoords, setDetectedCoords] = useState(null);
+  const [detectedAccuracy, setDetectedAccuracy] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -128,7 +130,6 @@ const Dashboard = () => {
 
         const meta = metaRes.data || {};
         setAvailablePlans(meta.plans || []);
-        setCityOptions(meta.cities || []);
         setPlatformOptions(meta.platforms || []);
         setDefaultPlanKey(meta.defaultPlan || meta.plans?.[0]?.name || "");
 
@@ -256,12 +257,43 @@ const Dashboard = () => {
     }
   };
 
+  const handleDetectPolicyLocation = async () => {
+    setIsLocatingPolicy(true);
+    try {
+      const coords = await getBrowserLocation();
+      setDetectedCoords({ lat: coords.latitude, lon: coords.longitude });
+      setDetectedAccuracy(coords.accuracy ?? null);
+
+      const geo = await reverseGeocode(coords).catch(() => ({ city: "", pincode: "" }));
+      setPolicyForm((prev) => ({
+        ...prev,
+        city: geo.city || prev.city,
+        pincode: geo.pincode || prev.pincode
+      }));
+
+      const accLabel = formatAccuracy(coords.accuracy);
+      toast.success(
+        geo.city
+          ? `Detected ${geo.city}${geo.pincode ? ` (${geo.pincode})` : ""}${accLabel ? ` · ${accLabel}` : ""}`
+          : accLabel
+            ? `Location detected (${accLabel})`
+            : "Location detected"
+      );
+    } catch (error) {
+      toast.error(
+        error?.message?.includes("denied")
+          ? "Allow location permission to auto-detect your city"
+          : "Unable to detect location. Turn on GPS/Wi-Fi and retry."
+      );
+    } finally {
+      setIsLocatingPolicy(false);
+    }
+  };
+
   const handleBuyCoverage = async () => {
     setIsBuying(true);
     try {
       if (
-        !policyForm.city ||
-        !policyForm.pincode ||
         !policyForm.platform ||
         policyForm.averageDailyDeliveries === "" ||
         policyForm.workHoursPerDay === "" ||
@@ -272,7 +304,9 @@ const Dashboard = () => {
         return;
       }
 
-      const coords = await getBrowserLocation();
+      const coords = detectedCoords
+        ? { latitude: detectedCoords.lat, longitude: detectedCoords.lon }
+        : await getBrowserLocation();
       let city = policyForm.city;
       let pincode = policyForm.pincode;
 
@@ -281,7 +315,8 @@ const Dashboard = () => {
           const geo = await reverseGeocode(coords);
           city = city || geo.city;
           pincode = pincode || geo.pincode;
-          setDetectedCity(geo.city || "");
+          setDetectedCoords({ lat: coords.latitude, lon: coords.longitude });
+          setDetectedAccuracy(coords.accuracy ?? null);
           setPolicyForm((prev) => ({
             ...prev,
             city: city || prev.city,
@@ -293,7 +328,7 @@ const Dashboard = () => {
       }
 
       if (!city || !pincode) {
-        toast.error("Unable to detect city or pincode. Please enter manually.");
+        toast.error("Tap Detect Location first so we can verify your city and pincode.");
         setIsBuying(false);
         return;
       }
@@ -504,35 +539,36 @@ const Dashboard = () => {
                 </div>
               ) : (
                 <div className="mt-6 space-y-4">
-                  <div className="grid gap-3.5 md:grid-cols-2">
-                    <select
-                      className="input-premium"
-                      name="city"
-                      value={policyForm.city}
-                      onChange={handlePolicyChange}
-                      required
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 dark:border-zinc-800 dark:bg-[#0b0c0e]">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#ea580c]" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
+                          {policyForm.city
+                            ? `${policyForm.city}${policyForm.pincode ? ` · ${policyForm.pincode}` : ""}`
+                            : "Location not detected yet"}
+                        </p>
+                        <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {detectedCoords
+                            ? `${detectedCoords.lat.toFixed(5)}, ${detectedCoords.lon.toFixed(5)}${detectedAccuracy != null ? ` · ${formatAccuracy(detectedAccuracy)}` : ""}`
+                            : "Auto-detected via GPS"}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDetectPolicyLocation}
+                      disabled={isLocatingPolicy}
+                      className="btn-secondary shrink-0 px-3.5 py-2 text-xs"
                     >
-                      <option value="">Select city</option>
-                      {cityOptions.map((city) => (
-                        <option key={city} value={city}>
-                          {city}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      className="input-premium"
-                      name="pincode"
-                      placeholder="Pincode"
-                      value={policyForm.pincode}
-                      onChange={handlePolicyChange}
-                      required
-                    />
+                      <LocateFixed className={`h-3.5 w-3.5 text-[#ea580c] ${isLocatingPolicy ? "animate-pulse" : ""}`} />
+                      {isLocatingPolicy
+                        ? "Detecting..."
+                        : policyForm.city
+                          ? "Re-detect location"
+                          : "Detect location"}
+                    </button>
                   </div>
-                  {detectedCity && (
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      Location detected: {detectedCity}
-                    </p>
-                  )}
                   <select
                     className="input-premium"
                     name="platform"
