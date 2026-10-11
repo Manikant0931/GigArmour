@@ -149,6 +149,6 @@ const claimSchema = new mongoose.Schema(
 // Indexes for common queries
 claimSchema.index({ userId: 1, status: 1 });
 claimSchema.index({ status: 1, createdAt: -1 });
-claimSchema.index({ "fraudRiskScore": 1 });
+// Indexes for admin query patterns (fraudRiskScore is already indexed on the field)
 
 module.exports = mongoose.model("Claim", claimSchema);

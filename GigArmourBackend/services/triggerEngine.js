@@ -193,7 +193,8 @@ const checkTriggersForUser = async (userId, coords) => {
   const values = await fetchRealtimeWeather(locationParam);
   const rainIntensity = values.rainIntensity || 0;
   const temperature = values.temperature || 0;
-  const visibility = values.visibility || 0;
+  // Tomorrow.io returns visibility in kilometers (metric); policy thresholds are in meters
+  const visibility = Math.round((values.visibility || 0) * 1000);
   const pm25 = values.particulateMatter25 || 0;
   const aqiEPA = values.aqiEPA;
   const computedAQI = estimateAqiFromPm25(pm25);
@@ -226,7 +227,7 @@ const checkTriggersForUser = async (userId, coords) => {
     weatherSnapshot: {
       rainIntensity,
       temperature,
-      visibility: visibility * 1000,
+      visibility,
       finalAQI,
       lat: coords?.lat ?? user.location?.lat ?? null,
       lon: coords?.lon ?? user.location?.lon ?? null

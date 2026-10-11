@@ -130,7 +130,9 @@ const ensureDB = async () => {
 };
 
 app.use(async (req, res, next) => {
-  if (req.path === "/") return next();
+  if (req.path === "/" || req.path === "/favicon.ico" || req.path === "/favicon.png") {
+    return next();
+  }
   try {
     await ensureDB();
     return next();
