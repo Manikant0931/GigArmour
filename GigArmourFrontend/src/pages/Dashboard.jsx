@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import api from "../api/axios";
+import { getAccurateLocation, reverseGeocode as reverseGeocodeCoords } from "../utils/location";
 import Navbar from "../components/Navbar";
 import ProfileCard from "../components/ProfileCard";
 import WeatherTriggerPanel from "../components/WeatherTriggerPanel";
@@ -240,55 +241,10 @@ const Dashboard = () => {
     }));
   };
 
-  const getBrowserLocation = () => {
-    if (!navigator.geolocation) {
-      return Promise.reject(new Error("Geolocation not supported"));
-    }
+  const getBrowserLocation = () => getAccurateLocation();
 
-    return new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(
-        (position) => resolve(position.coords),
-        (error) => reject(error),
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
-    });
-  };
-
-  const reverseGeocode = async (coords) => {
-    const params = new URLSearchParams({
-      format: "json",
-      lat: String(coords.latitude),
-      lon: String(coords.longitude)
-    });
-
-    const response = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?${params.toString()}`,
-      {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "GigArmour/1.0"
-        }
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error("Reverse geocoding failed");
-    }
-
-    const data = await response.json();
-    const address = data?.address || {};
-
-    return {
-      city:
-        address.city ||
-        address.town ||
-        address.village ||
-        address.suburb ||
-        address.county ||
-        "",
-      pincode: address.postcode || ""
-    };
-  };
+  const reverseGeocode = (coords) =>
+    reverseGeocodeCoords(coords.latitude, coords.longitude);
 
   const fetchActivePolicy = async () => {
     try {

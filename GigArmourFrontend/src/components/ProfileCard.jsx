@@ -19,6 +19,7 @@ import {
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 import { readAndCompressImage } from "../utils/imageUpload";
+import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
 
 const getInitials = (name = "") =>
   name
@@ -41,25 +42,6 @@ const maskAccount = (acct) => {
   const s = String(acct);
   if (s.includes("•")) return s;
   return s.length > 4 ? `••••${s.slice(-4)}` : s;
-};
-
-const reverseGeocode = async (lat, lon) => {
-  const params = new URLSearchParams({
-    format: "json",
-    lat: String(lat),
-    lon: String(lon)
-  });
-  const response = await fetch(
-    `https://nominatim.openstreetmap.org/reverse?${params.toString()}`,
-    { headers: { Accept: "application/json" } }
-  );
-  if (!response.ok) return { city: "", pincode: "" };
-  const data = await response.json();
-  const addr = data?.address || {};
-  return {
-    city: addr.city || addr.town || addr.village || addr.suburb || addr.county || "",
-    pincode: addr.postcode || ""
-  };
 };
 
 const ProfileCard = ({ profileUser, onProfileUpdated }) => {
@@ -260,6 +242,7 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
     profileUser?.avatarUrl || clerkUser?.imageUrl || null
   );
   const [locating, setLocating] = useState(false);
+  const [locationAccuracy, setLocationAccuracy] = useState(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -291,14 +274,10 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
     }
     setLocating(true);
     try {
-      const pos = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 12000
-        });
-      });
-      const lat = pos.coords.latitude;
-      const lon = pos.coords.longitude;
+      const coords = await getAccurateLocation();
+      const lat = coords.latitude;
+      const lon = coords.longitude;
+      setLocationAccuracy(coords.accuracy ?? null);
       const geo = await reverseGeocode(lat, lon).catch(() => ({ city: "", pincode: "" }));
       setForm((prev) => ({
         ...prev,
@@ -307,9 +286,14 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
         city: geo.city || prev.city,
         pincode: geo.pincode || prev.pincode
       }));
-      toast.success("Location updated automatically");
-    } catch {
-      toast.error("Allow location permission to auto-detect your work zone");
+      const accLabel = formatAccuracy(coords.accuracy);
+      toast.success(accLabel ? `Location updated (${accLabel})` : "Location updated");
+    } catch (err) {
+      toast.error(
+        err?.message?.includes("denied")
+          ? "Allow location permission to auto-detect your work zone"
+          : "Unable to get accurate location. Enable GPS/Wi-Fi and retry."
+      );
     } finally {
       setLocating(false);
     }
@@ -501,9 +485,14 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
               <p className="font-semibold text-zinc-800 dark:text-zinc-200">GPS Coordinates (Auto)</p>
               <p className="font-mono text-zinc-600 dark:text-zinc-400">
                 {form.lat != null && form.lon != null
-                  ? `${Number(form.lat).toFixed(4)}, ${Number(form.lon).toFixed(4)}`
+                  ? `${Number(form.lat).toFixed(5)}, ${Number(form.lon).toFixed(5)}${locationAccuracy != null ? ` · ${formatAccuracy(locationAccuracy)}` : ""}`
                   : "Not captured"}
               </p>
+              {locationAccuracy > 2000 && (
+                <p className="mt-0.5 text-[11px] text-zinc-500">
+                  Approximate IP/desktop fix — enable Wi-Fi or use a phone for exact GPS.
+                </p>
+              )}
             </div>
             <button
               type="button"

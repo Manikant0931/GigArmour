@@ -8,25 +8,7 @@ import BrandLogo from "../components/BrandLogo";
 import ThemeToggle from "../components/ThemeToggle";
 import { useAuth } from "../context/AuthContext";
 import { readAndCompressImage } from "../utils/imageUpload";
-
-const reverseGeocode = async (lat, lon) => {
-  const params = new URLSearchParams({
-    format: "json",
-    lat: String(lat),
-    lon: String(lon)
-  });
-  const response = await fetch(
-    `https://nominatim.openstreetmap.org/reverse?${params.toString()}`,
-    { headers: { Accept: "application/json" } }
-  );
-  if (!response.ok) return { city: "", pincode: "" };
-  const data = await response.json();
-  const addr = data?.address || {};
-  return {
-    city: addr.city || addr.town || addr.village || addr.suburb || addr.county || "",
-    pincode: addr.postcode || ""
-  };
-};
+import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
 
 const Onboarding = () => {
   const { isSignedIn, isOnboarded, clerkUser, refreshProfile } = useAuth();
@@ -49,6 +31,7 @@ const Onboarding = () => {
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState(null);
   const [locating, setLocating] = useState(false);
+  const [locationAccuracy, setLocationAccuracy] = useState(null);
   const [locationError, setLocationError] = useState("");
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
@@ -83,14 +66,10 @@ const Onboarding = () => {
     setLocating(true);
     setLocationError("");
     try {
-      const position = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 12000
-        });
-      });
-      const lat = position.coords.latitude;
-      const lon = position.coords.longitude;
+      const coords = await getAccurateLocation();
+      const lat = coords.latitude;
+      const lon = coords.longitude;
+      setLocationAccuracy(coords.accuracy ?? null);
       let detected = { city: "", pincode: "" };
       try {
         detected = await reverseGeocode(lat, lon);
@@ -105,9 +84,16 @@ const Onboarding = () => {
         pincode: detected.pincode || prev.pincode
       }));
       setErrors((prev) => ({ ...prev, location: "" }));
-      if (!silent) toast.success("Location detected automatically");
-    } catch {
-      const msg = "Please allow location access so we can monitor weather in your zone.";
+      if (!silent) {
+        const accLabel = formatAccuracy(coords.accuracy);
+        toast.success(
+          accLabel ? `Location detected (${accLabel})` : "Location detected"
+        );
+      }
+    } catch (err) {
+      const msg = err?.message?.includes("denied")
+        ? "Please allow location access so we can detect your work zone."
+        : "Unable to get accurate location. Turn on GPS/Wi-Fi and retry.";
       setLocationError(msg);
       if (!silent) toast.error(msg);
     } finally {
@@ -444,10 +430,18 @@ const Onboarding = () => {
                       Automatic GPS Location
                     </p>
                     {formData.lat != null && formData.lon != null ? (
-                      <p className="font-mono text-xs text-[#c2410c] dark:text-[#fb923c]">
-                        Verified: {Number(formData.lat).toFixed(4)}, {Number(formData.lon).toFixed(4)}
-                        {formData.city ? ` (${formData.city})` : ""}
-                      </p>
+                      <>
+                        <p className="font-mono text-xs text-[#c2410c] dark:text-[#fb923c]">
+                          Verified: {Number(formData.lat).toFixed(5)}, {Number(formData.lon).toFixed(5)}
+                          {formData.city ? ` (${formData.city})` : ""}
+                          {locationAccuracy != null ? ` · ${formatAccuracy(locationAccuracy)}` : ""}
+                        </p>
+                        {locationAccuracy > 2000 && (
+                          <p className="mt-1 text-[11px] text-zinc-600 dark:text-zinc-400">
+                            Approximate desktop/IP fix — turn on Wi-Fi or use a phone for exact GPS.
+                          </p>
+                        )}
+                      </>
                     ) : (
                       <p className="text-xs text-zinc-600 dark:text-zinc-400">
                         {locating
