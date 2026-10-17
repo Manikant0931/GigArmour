@@ -1,5 +1,4 @@
-# GigArmour [LIVE #https://gigarmour.vercel.app/)
-
+**GigArmour LIVE:** [https://gigarmour.vercel.app/]
 > AI-powered parametric insurance platform protecting India's gig delivery workers from income loss due to rain, pollution, and extreme weather.
 
 GigArmour is a parametric insurance platform designed specifically for gig delivery workers. It automatically monitors environmental conditions, detects predefined disruption triggers, generates claims without manual intervention, performs multi-layer fraud detection, and enables fast payouts through UPI.
