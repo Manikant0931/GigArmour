@@ -11,7 +11,7 @@ import { readAndCompressImage } from "../utils/imageUpload";
 import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
 
 const Onboarding = () => {
-  const { isSignedIn, isOnboarded, clerkUser, refreshProfile } = useAuth();
+  const { isSignedIn, isOnboarded, isAdmin, clerkUser, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
@@ -106,10 +106,23 @@ const Onboarding = () => {
   }, [detectLocation]);
 
   useEffect(() => {
-    if (isSignedIn && isOnboarded) {
-      navigate("/dashboard", { replace: true });
+    if (!isSignedIn) return;
+    if (isAdmin) {
+      navigate("/admin", { replace: true });
+      return;
     }
-  }, [isSignedIn, isOnboarded, navigate]);
+    if (isOnboarded) {
+      let pendingPlan = null;
+      try {
+        pendingPlan = sessionStorage.getItem("gigarmour_pending_plan");
+      } catch {
+        pendingPlan = null;
+      }
+      navigate(pendingPlan ? `/policy?plan=${encodeURIComponent(pendingPlan)}` : "/dashboard", {
+        replace: true
+      });
+    }
+  }, [isSignedIn, isOnboarded, isAdmin, navigate]);
 
   if (!isSignedIn) {
     navigate("/login", { replace: true });
@@ -198,7 +211,15 @@ const Onboarding = () => {
 
       await refreshProfile();
       toast.success("Rider profile created successfully");
-      navigate("/dashboard", { replace: true });
+      let pendingPlan = null;
+      try {
+        pendingPlan = sessionStorage.getItem("gigarmour_pending_plan");
+      } catch {
+        pendingPlan = null;
+      }
+      navigate(pendingPlan ? `/policy?plan=${encodeURIComponent(pendingPlan)}` : "/dashboard", {
+        replace: true
+      });
     } catch (error) {
       const message =
         error.response?.data?.message ||

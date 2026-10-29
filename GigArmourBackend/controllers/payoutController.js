@@ -344,6 +344,15 @@ const payoutController = {
         });
       }
 
+      if (previousRole === "admin" && role === "rider") {
+        const adminCount = await User.countDocuments({ role: "admin" });
+        if (adminCount <= 1) {
+          return res.status(400).json({
+            message: "Cannot remove the last remaining administrator"
+          });
+        }
+      }
+
       user.role = role;
       await user.save();
 

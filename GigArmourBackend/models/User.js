@@ -29,6 +29,14 @@ const userSchema = new mongoose.Schema({
   },
   isOnboarded: { type: Boolean, default: false },
   role: { type: String, enum: ["rider", "admin"], default: "rider" },
+  lastLoginAt: { type: Date, default: null },
+  lastActiveAt: { type: Date, default: null },
+  loginCount: { type: Number, default: 0 },
+  lastLoginIp: { type: String, default: null },
+  lastUserAgent: { type: String, default: null },
+  lastSessionId: { type: String, default: null },
+  clerkLastSignInAt: { type: Date, default: null },
+  authProvider: { type: String, default: null },
   createdAt: { type: Date, default: Date.now }
 });
 

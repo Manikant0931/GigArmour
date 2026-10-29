@@ -14,6 +14,7 @@ const policyRoutes = require("./routes/policy");
 const claimsRoutes = require("./routes/claims");
 const weatherRoutes = require("./routes/weather");
 const payoutRoutes = require("./routes/payout");
+const adminRoutes = require("./routes/admin");
 const triggerEngine = require("./services/triggerEngine");
 const Policy = require("./models/Policy");
 const Payout = require("./models/Payout");
@@ -172,6 +173,7 @@ app.use("/api/policies", policyRoutes);
 app.use("/api/claims", claimsRoutes);
 app.use("/api/weather", weatherRoutes);
 app.use("/api/payout", payoutRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);

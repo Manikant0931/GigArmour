@@ -18,15 +18,19 @@ const Loading = () => (
   </div>
 );
 
-const ProtectedRoute = ({ children }) => {
-  const { isLoaded, isSignedIn, isOnboarded } = useAuth();
+const RiderRoute = ({ children }) => {
+  const { isLoaded, isSignedIn, isOnboarded, isAdmin, profileLoading } = useAuth();
 
-  if (!isLoaded) {
+  if (!isLoaded || (isSignedIn && profileLoading && !isAdmin && !isOnboarded)) {
     return <Loading />;
   }
 
   if (!isSignedIn) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (isAdmin) {
+    return <Navigate to="/admin" replace />;
   }
 
   if (!isOnboarded) {
@@ -37,14 +41,14 @@ const ProtectedRoute = ({ children }) => {
 };
 
 const AdminRoute = ({ children }) => {
-  const { isLoaded, isSignedIn, isOnboarded, isAdmin } = useAuth();
+  const { isLoaded, isSignedIn, isAdmin, profileLoading } = useAuth();
 
-  if (!isLoaded) {
+  if (!isLoaded || (isSignedIn && profileLoading)) {
     return <Loading />;
   }
 
-  if (!isSignedIn || !isOnboarded) {
-    return <Navigate to="/dashboard" replace />;
+  if (!isSignedIn) {
+    return <Navigate to="/login" replace />;
   }
 
   if (!isAdmin) {
@@ -83,25 +87,25 @@ const App = () => {
         <Route
           path="/dashboard"
           element={
-            <ProtectedRoute>
+            <RiderRoute>
               <Dashboard />
-            </ProtectedRoute>
+            </RiderRoute>
           }
         />
         <Route
           path="/policy"
           element={
-            <ProtectedRoute>
+            <RiderRoute>
               <PolicyPage />
-            </ProtectedRoute>
+            </RiderRoute>
           }
         />
         <Route
           path="/claims"
           element={
-            <ProtectedRoute>
+            <RiderRoute>
               <ClaimsPage />
-            </ProtectedRoute>
+            </RiderRoute>
           }
         />
         <Route

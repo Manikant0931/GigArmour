@@ -29,7 +29,7 @@ const requireAuth = async (req, res, next) => {
       });
     }
 
-    if (!user.isOnboarded) {
+    if (!user.isOnboarded && user.role !== "admin") {
       return res.status(403).json({
         error: "Complete rider onboarding first",
         code: "ONBOARDING_REQUIRED"

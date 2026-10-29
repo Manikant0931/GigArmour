@@ -1,4 +1,4 @@
-import { createContext, useContext, useCallback, useEffect, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth as useClerkAuth, useUser } from "@clerk/react";
 
 import api from "../api/axios";
@@ -7,13 +7,14 @@ import { setAuthTokenGetter } from "../api/axios";
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const { isLoaded, isSignedIn, getToken, signOut } = useClerkAuth();
+  const { isLoaded, isSignedIn, sessionId, getToken, signOut } = useClerkAuth();
   const { user: clerkUser } = useUser();
 
   const [user, setUser] = useState(null);
   const [isOnboarded, setIsOnboarded] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
+  const trackedSessionRef = useRef(null);
 
   // Wire Clerk's getToken into the axios interceptor so every API request
   // carries a fresh Clerk session JWT as a Bearer token.
@@ -33,6 +34,12 @@ export const AuthProvider = ({ children }) => {
       setUser(mongoUser || null);
       setIsOnboarded(Boolean(onboarded));
       setIsAdmin(mongoUser?.role === "admin");
+
+      const trackingKey = sessionId || mongoUser?.clerkId || "signed-in";
+      if (trackedSessionRef.current !== trackingKey) {
+        trackedSessionRef.current = trackingKey;
+        api.post("/auth/session-event").catch(() => {});
+      }
     } catch {
       setUser(null);
       setIsOnboarded(false);
@@ -40,12 +47,13 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setProfileLoading(false);
     }
-  }, [isSignedIn, isLoaded]);
+  }, [isSignedIn, isLoaded, sessionId]);
 
   useEffect(() => {
     if (isLoaded && isSignedIn) {
       refreshProfile();
     } else if (!isSignedIn) {
+      trackedSessionRef.current = null;
       setUser(null);
       setIsOnboarded(false);
       setIsAdmin(false);

@@ -18,9 +18,8 @@ const weatherController = {
   },
   simulateWeather: async (req, res) => {
     try {
-      // Allow any authenticated user to simulate weather (not admin-only)
-      if (!req.user?.id) {
-        return res.status(401).json({ message: "Unauthorized" });
+      if (!req.user || req.user.role !== "admin") {
+        return res.status(403).json({ message: "Admin access required" });
       }
 
       const { city, condition, value } = req.body;

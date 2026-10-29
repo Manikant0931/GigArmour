@@ -35,6 +35,13 @@ const policySchema = new mongoose.Schema(
     },
     autoRenew: { type: Boolean, default: true },
     renewalCount: { type: Number, default: 0 },
+    razorpayOrderId: { type: String, sparse: true, index: true },
+    razorpayPaymentId: { type: String, sparse: true, unique: true, index: true },
+    paymentStatus: {
+      type: String,
+      enum: ["paid", "pending"],
+      default: "pending"
+    },
     expiredAt: { type: Date },
     coverageDetails: {
       heavy_rain: {

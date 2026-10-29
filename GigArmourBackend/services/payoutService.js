@@ -5,13 +5,19 @@ const Claim = require("../models/Claim");
 const Payout = require("../models/Payout");
 
 let razorpay = null;
+let razorpayKeySig = null;
 
 const initializeRazorpay = () => {
-  if (!razorpay && process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  if (!keyId || !keySecret) return null;
+  const sig = `${keyId}:${keySecret}`;
+  if (!razorpay || razorpayKeySig !== sig) {
     razorpay = new Razorpay({
-      key_id: process.env.RAZORPAY_KEY_ID,
-      key_secret: process.env.RAZORPAY_KEY_SECRET
+      key_id: keyId,
+      key_secret: keySecret
     });
+    razorpayKeySig = sig;
   }
   return razorpay;
 };

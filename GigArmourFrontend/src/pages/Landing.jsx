@@ -50,7 +50,7 @@ const planCardStyles = {
 const operatorSymbol = (operator) => (operator === "lt" ? "<" : ">");
 
 const Landing = () => {
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, isAdmin } = useAuth();
   const [meta, setMeta] = useState(null);
   const [previewEstimate, setPreviewEstimate] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -111,15 +111,22 @@ const Landing = () => {
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
               {isSignedIn ? (
-                <>
-                  <Link to="/dashboard" className="btn-primary px-6 py-3 text-sm">
-                    Go to dashboard
+                isAdmin ? (
+                  <Link to="/admin" className="btn-primary px-6 py-3 text-sm">
+                    Open Admin Console
                     <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <Link to="/policy" className="btn-secondary px-5 py-3 text-sm">
-                    View my policy
-                  </Link>
-                </>
+                ) : (
+                  <>
+                    <Link to="/dashboard" className="btn-primary px-6 py-3 text-sm">
+                      Go to dashboard
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                    <Link to="/policy" className="btn-secondary px-5 py-3 text-sm">
+                      View &amp; buy plans
+                    </Link>
+                  </>
+                )
               ) : (
                 <Link to="/register" className="btn-primary px-6 py-3.5 text-sm">
                   Get started
@@ -431,6 +438,40 @@ const Landing = () => {
                           Transparent UPI payout trail
                         </li>
                       </ul>
+                      {isAdmin ? (
+                        <Link
+                          to="/admin"
+                          className={`mt-6 inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-xs font-semibold transition ${
+                            style.featured
+                              ? "bg-[#ea580c] text-white hover:bg-[#c2410c]"
+                              : "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+                          }`}
+                        >
+                          Manage in Admin Console
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      ) : (
+                        <Link
+                          to={isSignedIn ? `/policy?plan=${plan.name}` : "/register"}
+                          onClick={() => {
+                            if (!isSignedIn) {
+                              try {
+                                sessionStorage.setItem("gigarmour_pending_plan", plan.name);
+                              } catch {
+                                // ignore storage errors
+                              }
+                            }
+                          }}
+                          className={`mt-6 inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-xs font-semibold transition ${
+                            style.featured
+                              ? "bg-[#ea580c] text-white hover:bg-[#c2410c]"
+                              : "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+                          }`}
+                        >
+                          {isSignedIn ? `Buy ${plan.label}` : `Choose ${plan.label}`}
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      )}
                     </div>
                   );
                 })}
@@ -450,18 +491,25 @@ const Landing = () => {
             </div>
             <div className="flex flex-wrap gap-3">
               {isSignedIn ? (
-                <>
-                  <Link to="/dashboard" className="btn-emerald px-6 py-3 text-sm">
-                    Go to dashboard
+                isAdmin ? (
+                  <Link to="/admin" className="btn-emerald px-6 py-3 text-sm">
+                    Open Admin Console
                     <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <Link
-                    to="/claims"
-                    className="inline-flex items-center justify-center rounded-lg border border-zinc-600 bg-zinc-800/80 px-5 py-3 text-sm font-semibold text-white transition hover:border-zinc-400 hover:bg-zinc-700"
-                  >
-                    View claims
-                  </Link>
-                </>
+                ) : (
+                  <>
+                    <Link to="/policy" className="btn-emerald px-6 py-3 text-sm">
+                      Buy a plan
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                    <Link
+                      to="/dashboard"
+                      className="inline-flex items-center justify-center rounded-lg border border-zinc-600 bg-zinc-800/80 px-5 py-3 text-sm font-semibold text-white transition hover:border-zinc-400 hover:bg-zinc-700"
+                    >
+                      Go to dashboard
+                    </Link>
+                  </>
+                )
               ) : (
                 <Link to="/register" className="btn-emerald px-6 py-3 text-sm">
                   Get started

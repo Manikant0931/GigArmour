@@ -6,18 +6,38 @@ import {
 } from "react";
 import toast from "react-hot-toast";
 import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from "recharts";
+import {
+  Activity,
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   CheckSquare,
   Clock,
+  CreditCard,
   Download,
   Eye,
   FileText,
   History,
+  LogIn,
   RefreshCw,
   Search,
   Shield,
   ShieldCheck,
+  TrendingUp,
   Users,
   Wallet,
   Zap
@@ -27,15 +47,9 @@ import api from "../api/axios";
 import Navbar from "../components/Navbar";
 import TriggerSimulator from "../components/TriggerSimulator";
 import ClaimDetailDrawer from "../components/ClaimDetailDrawer";
+import UserDetailDrawer from "../components/UserDetailDrawer";
 
-const statusColors = {
-  approved: "#18181b",
-  pending_approval: "#52525b",
-  under_review: "#71717a",
-  rejected: "#27272a",
-  paid: "#ea580c",
-  pending: "#64748b"
-};
+const PIE_COLORS = ["#ea580c", "#18181b", "#71717a", "#f97316", "#a1a1aa"];
 
 const statusLabels = {
   approved: "Approved",
@@ -49,9 +63,9 @@ const statusLabels = {
 const statusBadges = {
   approved: "bg-orange-50 text-[#c2410c] border-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:border-orange-500/30",
   pending_approval: "bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700",
-  under_review: "bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-500/15 dark:text-zinc-200 dark:border-zinc-700",
-  rejected: "bg-rose-50 text-rose-800 border-zinc-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-zinc-700",
-  paid: "bg-orange-50 text-[#c2410c] border-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:border-orange-500/30",
+  under_review: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
+  rejected: "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30",
+  paid: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
   pending: "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700"
 };
 
@@ -68,28 +82,50 @@ const formatDateTime = (value) => {
   });
 };
 
+const formatDate = (value) => {
+  if (!value) return "—";
+  return new Date(value).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  });
+};
+
+const downloadCsv = (filename, headers, rows) => {
+  const csv = [headers, ...rows]
+    .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))
+    .join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+};
+
 const AdminDashboard = () => {
-  const [activeTab, setActiveTab] = useState("claims");
-  const [claims, setClaims] = useState([]);
+  const [activeTab, setActiveTab] = useState("analytics");
+  const [overview, setOverview] = useState(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
   const [triggerMap, setTriggerMap] = useState({});
-  const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 0 });
-  const [queueCounts, setQueueCounts] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [platforms, setPlatforms] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
 
+  // Claims tab state
+  const [claims, setClaims] = useState([]);
+  const [claimsPagination, setClaimsPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 0 });
+  const [claimsLoading, setClaimsLoading] = useState(false);
+  const [claimsError, setClaimsError] = useState(null);
   const [filters, setFilters] = useState({
     search: "",
     status: "all",
     triggerType: "all",
     city: "",
     riskBand: "all",
-    paymentStatus: "all",
     appealedOnly: "",
     sortBy: "newest"
   });
-
-  const [activePolicyCount, setActivePolicyCount] = useState(0);
   const [actionLoading, setActionLoading] = useState(new Set());
   const [selectedClaimIds, setSelectedClaimIds] = useState(new Set());
   const [bulkNote, setBulkNote] = useState("");
@@ -97,72 +133,153 @@ const AdminDashboard = () => {
 
   // Users tab state
   const [users, setUsers] = useState([]);
-  const [usersSearch, setUsersSearch] = useState("");
+  const [usersPagination, setUsersPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 0 });
   const [usersLoading, setUsersLoading] = useState(false);
+  const [userFilters, setUserFilters] = useState({
+    search: "",
+    role: "all",
+    onboarding: "all",
+    platform: "all",
+    city: "",
+    hasActivePolicy: "all",
+    sortBy: "last_login"
+  });
+  const [inspectUserId, setInspectUserId] = useState(null);
+
+  // Logins tab state
+  const [loginLogs, setLoginLogs] = useState([]);
+  const [loginPagination, setLoginPagination] = useState({ page: 1, limit: 30, total: 0, totalPages: 0 });
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginFilters, setLoginFilters] = useState({ search: "", role: "all" });
+
+  // Policies & Razorpay Payments tab state
+  const [policies, setPolicies] = useState([]);
+  const [policySummary, setPolicySummary] = useState(null);
+  const [policiesPagination, setPoliciesPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 0 });
+  const [policiesLoading, setPoliciesLoading] = useState(false);
+  const [policyFilters, setPolicyFilters] = useState({ search: "", plan: "all", status: "all" });
 
   // Audit logs tab state
   const [auditLogs, setAuditLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
 
-  const fetchStats = useCallback(async () => {
+  const fetchOverview = useCallback(async () => {
+    setOverviewLoading(true);
     try {
-      const [claimsRes, policyRes, metaRes] = await Promise.all([
-        api.get("/claims/all", { params: { page: 1, limit: 1 } }),
-        api.get("/policies/active-count"),
+      const [ovRes, metaRes] = await Promise.all([
+        api.get("/admin/overview"),
         api.get("/policies/meta")
       ]);
-      setQueueCounts(claimsRes.data?.queueCounts || null);
-      setActivePolicyCount(policyRes.data?.count || 0);
+      setOverview(ovRes.data);
       setTriggerMap(metaRes.data?.triggers || {});
+      setPlatforms(metaRes.data?.platforms || []);
     } catch (err) {
-      console.error("[AdminDashboard] Stats fetch error:", err.message);
+      toast.error(err.response?.data?.message || "Unable to load admin analytics");
+    } finally {
+      setOverviewLoading(false);
     }
   }, []);
 
   const fetchClaims = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    setClaimsLoading(true);
+    setClaimsError(null);
     try {
       const cleanParams = Object.fromEntries(
         Object.entries({
           ...filters,
-          page: pagination.page,
-          limit: pagination.limit
+          page: claimsPagination.page,
+          limit: claimsPagination.limit
         }).filter(([, v]) => v !== "" && v !== null && v !== undefined)
       );
       const response = await api.get("/claims/all", { params: cleanParams });
       setClaims(response.data?.claims || []);
-      setPagination((prev) => ({
+      setClaimsPagination((prev) => ({
         ...prev,
         total: response.data?.pagination?.total || 0,
         totalPages: response.data?.pagination?.totalPages || 0
       }));
     } catch (err) {
-      setError("Unable to load claims. Please try again.");
-      console.error("[AdminDashboard] Claims fetch error:", err.message);
+      setClaimsError(err.response?.data?.message || "Unable to load claims.");
     } finally {
-      setLoading(false);
+      setClaimsLoading(false);
     }
-  }, [filters, pagination.page, pagination.limit]);
+  }, [filters, claimsPagination.page, claimsPagination.limit]);
 
   const fetchUsers = useCallback(async () => {
     setUsersLoading(true);
     try {
-      const res = await api.get("/payout/admin/users", {
-        params: usersSearch ? { search: usersSearch } : {}
-      });
+      const params = Object.fromEntries(
+        Object.entries({
+          ...userFilters,
+          page: usersPagination.page,
+          limit: usersPagination.limit
+        }).filter(([, v]) => v !== "" && v !== null && v !== undefined)
+      );
+      const res = await api.get("/admin/users", { params });
       setUsers(res.data?.users || []);
+      setUsersPagination((prev) => ({
+        ...prev,
+        total: res.data?.pagination?.total || 0,
+        totalPages: res.data?.pagination?.totalPages || 0
+      }));
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to load users");
     } finally {
       setUsersLoading(false);
     }
-  }, [usersSearch]);
+  }, [userFilters, usersPagination.page, usersPagination.limit]);
+
+  const fetchLogins = useCallback(async () => {
+    setLoginLoading(true);
+    try {
+      const res = await api.get("/admin/logins", {
+        params: {
+          ...loginFilters,
+          page: loginPagination.page,
+          limit: loginPagination.limit
+        }
+      });
+      setLoginLogs(res.data?.logs || []);
+      setLoginPagination((prev) => ({
+        ...prev,
+        total: res.data?.pagination?.total || 0,
+        totalPages: res.data?.pagination?.totalPages || 0
+      }));
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to load login activity");
+    } finally {
+      setLoginLoading(false);
+    }
+  }, [loginFilters, loginPagination.page, loginPagination.limit]);
+
+  const fetchPolicies = useCallback(async () => {
+    setPoliciesLoading(true);
+    try {
+      const res = await api.get("/admin/policies", {
+        params: {
+          ...policyFilters,
+          page: policiesPagination.page,
+          limit: policiesPagination.limit
+        }
+      });
+      setPolicies(res.data?.policies || []);
+      setPolicySummary(res.data?.summary || null);
+      setPoliciesPagination((prev) => ({
+        ...prev,
+        total: res.data?.pagination?.total || 0,
+        totalPages: res.data?.pagination?.totalPages || 0
+      }));
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to load policies ledger");
+    } finally {
+      setPoliciesLoading(false);
+    }
+  }, [policyFilters, policiesPagination.page, policiesPagination.limit]);
 
   const fetchAuditLogs = useCallback(async () => {
     setLogsLoading(true);
     try {
-      const res = await api.get("/claims/audit-logs", { params: { limit: 50 } });
+      const res = await api.get("/claims/audit-logs", { params: { limit: 75 } });
       setAuditLogs(res.data?.logs || []);
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to load audit logs");
@@ -172,31 +289,26 @@ const AdminDashboard = () => {
   }, []);
 
   useEffect(() => {
-    fetchStats();
-    fetchClaims();
-  }, [fetchStats, fetchClaims]);
+    fetchOverview();
+  }, [fetchOverview]);
 
   useEffect(() => {
-    if (activeTab === "users") {
-      fetchUsers();
-    } else if (activeTab === "audit") {
-      fetchAuditLogs();
-    }
-  }, [activeTab, fetchUsers, fetchAuditLogs]);
-
-  const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
-    setPagination((prev) => ({ ...prev, page: 1 }));
-    setSelectedClaimIds(new Set());
-  };
+    if (activeTab === "users") fetchUsers();
+    else if (activeTab === "logins") fetchLogins();
+    else if (activeTab === "claims") fetchClaims();
+    else if (activeTab === "policies") fetchPolicies();
+    else if (activeTab === "audit") fetchAuditLogs();
+  }, [activeTab, fetchUsers, fetchLogins, fetchClaims, fetchPolicies, fetchAuditLogs]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
       await Promise.all([
-        fetchStats(),
-        fetchClaims(),
+        fetchOverview(),
         activeTab === "users" ? fetchUsers() : Promise.resolve(),
+        activeTab === "logins" ? fetchLogins() : Promise.resolve(),
+        activeTab === "claims" ? fetchClaims() : Promise.resolve(),
+        activeTab === "policies" ? fetchPolicies() : Promise.resolve(),
         activeTab === "audit" ? fetchAuditLogs() : Promise.resolve()
       ]);
     } finally {
@@ -213,7 +325,7 @@ const AdminDashboard = () => {
         adminNote: "Approved from operations queue"
       });
       toast.success(res.data?.message || "Claim approved");
-      await Promise.all([fetchClaims(), fetchStats()]);
+      await Promise.all([fetchClaims(), fetchOverview()]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Approval failed");
     } finally {
@@ -233,7 +345,7 @@ const AdminDashboard = () => {
         adminNote: "Rejected during admin queue review"
       });
       toast.success("Claim rejected");
-      await Promise.all([fetchClaims(), fetchStats()]);
+      await Promise.all([fetchClaims(), fetchOverview()]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Rejection failed");
     } finally {
@@ -250,7 +362,7 @@ const AdminDashboard = () => {
     try {
       await api.post(`/payout/retry/${payoutId}`);
       toast.success("Payout retry initiated");
-      await fetchClaims();
+      await Promise.all([fetchClaims(), fetchOverview()]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Retry failed");
     } finally {
@@ -299,14 +411,14 @@ const AdminDashboard = () => {
         adminNote: bulkNote.trim() || "Bulk low-risk approval via Admin Console"
       });
       const { approvedCount = 0, failedItems = [] } = res.data || {};
-      if (failedItems.length > 0) {
-        toast.success(`Approved ${approvedCount} claim(s); ${failedItems.length} skipped/failed`);
-      } else {
-        toast.success(`Bulk approved ${approvedCount} claim(s)`);
-      }
+      toast.success(
+        failedItems.length > 0
+          ? `Approved ${approvedCount}; ${failedItems.length} skipped/failed`
+          : `Bulk approved ${approvedCount} claim(s)`
+      );
       setSelectedClaimIds(new Set());
       setBulkNote("");
-      await Promise.all([fetchClaims(), fetchStats()]);
+      await Promise.all([fetchClaims(), fetchOverview()]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Bulk approval failed");
     } finally {
@@ -319,88 +431,62 @@ const AdminDashboard = () => {
     try {
       await api.patch(`/payout/admin/users/${targetUser._id}/role`, { role: nextRole });
       toast.success(`${targetUser.name || targetUser.email} is now ${nextRole}`);
-      await fetchUsers();
+      await Promise.all([fetchUsers(), fetchOverview()]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Role update failed");
     }
   };
 
-  const handleExportCsv = () => {
-    if (claims.length === 0) {
-      toast.error("No claims to export");
-      return;
-    }
-    const headers = [
-      "Claim ID",
-      "Worker",
-      "Email",
-      "City",
-      "Trigger",
-      "Amount (INR)",
-      "Fraud Score",
-      "Status",
-      "Payment Status"
-    ];
-    const rows = claims.map((c) => [
-      c._id,
-      c.userId?.name || "",
-      c.userId?.email || "",
-      c.userId?.city || "",
-      c.triggerType || "",
-      c.claimAmount || 0,
-      c.fraudRiskScore ?? 0,
-      c.status || "",
-      c.paymentStatus || ""
-    ]);
-    const csv = [headers, ...rows]
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
-      .join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `gigarmour-claims-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+  const handleExportUsersCsv = () => {
+    if (users.length === 0) return toast.error("No users to export");
+    downloadCsv(
+      `gigarmour-users-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        "Name", "Email", "Phone", "Role", "Onboarded", "Platform", "City", "Pincode",
+        "Deliveries/Day", "Work Hrs/Day", "Risk Tier", "Risk Score", "Active Plan",
+        "Total Policies", "Premium Paid (INR)", "Total Claims", "Paid Out (INR)",
+        "Logins", "Last Login", "Last IP", "Payout Setup"
+      ],
+      users.map((u) => [
+        u.name, u.email, u.phone, u.role, u.isOnboarded ? "Yes" : "No",
+        u.platform, u.city, u.pincode, u.averageDailyDeliveries, u.workHoursPerDay,
+        u.riskProfile?.riskTier, u.riskProfile?.riskScore, u.activePolicy?.plan || "None",
+        u.stats?.totalPolicies, u.stats?.totalPremiumPaid, u.stats?.totalClaims,
+        u.stats?.totalPaidOut, u.loginCount, u.lastLoginAt || "", u.lastLoginIp || "",
+        u.upiId || u.bankDetails?.accountNumberMasked || "Not set"
+      ])
+    );
+    toast.success("Users directory CSV downloaded");
+  };
+
+  const handleExportClaimsCsv = () => {
+    if (claims.length === 0) return toast.error("No claims to export");
+    downloadCsv(
+      `gigarmour-claims-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Claim ID", "Worker", "Email", "City", "Trigger", "Amount (INR)", "Fraud Score", "Status", "Payment Status"],
+      claims.map((c) => [
+        c._id, c.userId?.name, c.userId?.email, c.userId?.city,
+        c.triggerType, c.claimAmount || 0, c.fraudRiskScore ?? 0, c.status, c.paymentStatus
+      ])
+    );
     toast.success("Claims CSV downloaded");
   };
 
-  const triggerKeys = useMemo(() => {
-    const fromMeta = Object.keys(triggerMap);
-    const fromClaims = claims.map((c) => c.triggerType).filter(Boolean);
-    return Array.from(new Set([...fromMeta, ...fromClaims]));
-  }, [triggerMap, claims]);
-
+  const s = overview?.summary || {};
+  const b = overview?.breakdowns || {};
+  const trend = overview?.trend || [];
+  const recentLogins = overview?.recentLogins || [];
+  const triggerKeys = Object.keys(triggerMap);
   const getTriggerLabel = (key) => triggerMap[key]?.label || formatLabel(key);
 
-  const statusChartData = useMemo(() => {
-    const statuses = ["pending_approval", "approved", "under_review", "rejected", "paid"];
-    return statuses.map((status) => ({
-      name: statusLabels[status],
-      value: claims.filter((c) => c.status === status).length,
-      status
-    }));
-  }, [claims]);
-
-  const triggerChartData = useMemo(() => {
-    return triggerKeys.map((triggerType) => {
-      const filtered = claims.filter((c) => c.triggerType === triggerType);
-      return {
-        triggerType,
-        label: triggerMap[triggerType]?.label || formatLabel(triggerType),
-        count: filtered.length
-      };
-    });
-  }, [triggerKeys, triggerMap, claims]);
-
-  const maxTriggerCount = Math.max(1, ...triggerChartData.map((c) => c.count));
-  const totalPaid = claims.reduce((sum, c) => sum + (c.payoutBreakdown?.paidAmount || 0), 0);
-
   const tabs = [
-    { id: "claims", label: "Claims Queue", icon: FileText },
-    { id: "users", label: "Users & Roles", icon: Users },
+    { id: "analytics", label: "Analytics", icon: BarChart3 },
+    { id: "users", label: "Riders & Users", icon: Users },
+    { id: "logins", label: "Login Activity", icon: LogIn },
+    { id: "claims", label: "Claims Queue", icon: FileText, badge: s.pendingApprovalCount + s.underReviewCount || 0 },
+    { id: "policies", label: "Policies & Payments", icon: CreditCard },
     { id: "audit", label: "Audit Log", icon: History },
-    { id: "simulator", label: "Weather Simulator", icon: Zap }
+    { id: "simulator", label: "Trigger Simulator", icon: Zap }
   ];
 
   return (
@@ -411,45 +497,36 @@ const AdminDashboard = () => {
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#c2410c] dark:text-[#fb923c]">
-              Operations Console
+              Admin-Only Operations Console
             </p>
             <h1 className="mt-1 text-2xl font-bold text-zinc-950 dark:text-white sm:text-3xl">
-              Admin Dashboard
+              GigArmour Command Center
             </h1>
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
-              Claims, approvals, roles, and audit logs.
+              Complete rider analytics, user directory, login telemetry, Razorpay payments, and claims adjudication.
             </p>
           </div>
           <div className="flex items-center gap-2.5">
-            {activeTab === "claims" && (
-              <button type="button" onClick={handleExportCsv} className="btn-secondary">
+            {activeTab === "users" && (
+              <button type="button" onClick={handleExportUsersCsv} className="btn-secondary">
                 <Download className="h-4 w-4" />
-                Export CSV
+                Export Riders CSV
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              className="btn-secondary"
-            >
+            {activeTab === "claims" && (
+              <button type="button" onClick={handleExportClaimsCsv} className="btn-secondary">
+                <Download className="h-4 w-4" />
+                Export Claims CSV
+              </button>
+            )}
+            <button type="button" onClick={handleRefresh} disabled={refreshing} className="btn-secondary">
               <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
               Refresh
             </button>
           </div>
         </div>
 
-        {/* KPI Row */}
-        <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-6">
-          <StatCard label="Active Policies" value={activePolicyCount} icon={ShieldCheck} />
-          <StatCard label="Total Claims" value={queueCounts?.totalClaims || 0} icon={FileText} />
-          <StatCard label="Paid (Page)" value={`₹${totalPaid}`} icon={Wallet} />
-          <StatCard label="Fund Approvals" value={queueCounts?.pendingApproval || 0} icon={CheckSquare} />
-          <StatCard label="Under Review" value={queueCounts?.underReview || 0} icon={AlertTriangle} />
-          <StatCard label="Pending Appeals" value={queueCounts?.pendingAppeals || 0} icon={Clock} />
-        </section>
-
-        {/* Tab Navigation */}
+        {/* Navigation Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -461,95 +538,659 @@ const AdminDashboard = () => {
                 onClick={() => setActiveTab(tab.id)}
                 className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
                   active
-                    ? "border-zinc-900 text-zinc-950 dark:border-orange-200 dark:text-white"
+                    ? "border-zinc-900 text-zinc-950 dark:border-[#f97316] dark:text-white"
                     : "border-transparent text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
                 }`}
               >
                 <Icon className="h-4 w-4" />
                 {tab.label}
+                {tab.badge > 0 && (
+                  <span className="rounded-full bg-[#ea580c] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {tab.badge}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
 
-        {/* CLAIMS TAB */}
+        {/* ============ ANALYTICS TAB ============ */}
+        {activeTab === "analytics" && (
+          overviewLoading ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="h-24 animate-pulse rounded-2xl bg-white dark:bg-zinc-900" />
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Primary KPI Grid */}
+              <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard
+                  label="Total Users"
+                  value={s.totalUsers || 0}
+                  sub={`${s.totalRiders || 0} riders · ${s.totalAdmins || 0} admin · ${s.pendingOnboarding || 0} pending`}
+                  icon={Users}
+                />
+                <StatCard
+                  label="Active Logins"
+                  value={s.activeLogins24h || 0}
+                  sub={`${s.activeLogins7d || 0} active in 7d · +${s.newUsers7d || 0} new`}
+                  icon={Activity}
+                />
+                <StatCard
+                  label="Premium Revenue"
+                  value={`₹${s.totalPremiumRevenue || 0}`}
+                  sub={`${s.activePolicies || 0} active / ${s.totalPolicies || 0} total · ${s.razorpayPaidPolicies || 0} Razorpay`}
+                  icon={Wallet}
+                />
+                <StatCard
+                  label="Total Paid Out"
+                  value={`₹${s.totalPaidOut || 0}`}
+                  sub={`Loss ratio ${s.lossRatio || 0}% · Avg claim ₹${s.avgClaimAmount || 0}`}
+                  icon={TrendingUp}
+                />
+                <StatCard
+                  label="Active Policy Rate"
+                  value={`${s.policyConversionRate || 0}%`}
+                  sub={`${s.onboardedRiders || 0} onboarded riders · Avg ₹${s.avgPremium || 0}/wk`}
+                  icon={ShieldCheck}
+                />
+                <StatCard
+                  label="Payout Setup Rate"
+                  value={`${s.payoutSetupRate || 0}%`}
+                  sub={`${s.ridersWithPayout || 0} riders with UPI/Bank`}
+                  icon={CreditCard}
+                />
+                <StatCard
+                  label="Pending Approval"
+                  value={s.pendingApprovalCount || 0}
+                  sub={`₹${s.pendingApprovalAmount || 0} queued · ${s.underReviewCount || 0} high-risk`}
+                  icon={CheckSquare}
+                />
+                <StatCard
+                  label="Approval Rate"
+                  value={`${s.approvalRate || 0}%`}
+                  sub={`Avg fraud score ${s.avgFraudScore || 0} · ${s.pendingAppealsCount || 0} appeals`}
+                  icon={AlertTriangle}
+                />
+              </section>
+
+              {/* Trend Charts */}
+              <section className="grid gap-5 lg:grid-cols-2">
+                <ChartCard title="14-Day Revenue vs Payouts (₹)" subtitle="Weekly premiums collected vs settled claims">
+                  <ResponsiveContainer width="100%" height={260}>
+                    <AreaChart data={trend}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Area type="monotone" dataKey="revenue" name="Revenue (₹)" stroke="#ea580c" fill="#ea580c" fillOpacity={0.18} strokeWidth={2} />
+                      <Area type="monotone" dataKey="payouts" name="Payouts (₹)" stroke="#18181b" fill="#71717a" fillOpacity={0.18} strokeWidth={2} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+
+                <ChartCard title="14-Day Logins & Signups" subtitle="User session activity and onboarding velocity">
+                  <ResponsiveContainer width="100%" height={260}>
+                    <AreaChart data={trend}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Area type="monotone" dataKey="logins" name="Logins" stroke="#ea580c" fill="#ea580c" fillOpacity={0.16} strokeWidth={2} />
+                      <Area type="monotone" dataKey="signups" name="New Users" stroke="#52525b" fill="#71717a" fillOpacity={0.16} strokeWidth={2} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+              </section>
+
+              {/* Rider Breakdown Charts */}
+              <section className="grid gap-5 lg:grid-cols-3">
+                <ChartCard title="Riders by Delivery Platform" subtitle="Registered rider distribution">
+                  <ResponsiveContainer width="100%" height={230}>
+                    <BarChart data={b.usersByPlatform || []}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
+                      <XAxis dataKey="platform" tick={{ fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="riders" name="Riders" fill="#ea580c" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+
+                <ChartCard title="Policies by Plan Tier" subtitle="Count & premium mix">
+                  <ResponsiveContainer width="100%" height={230}>
+                    <PieChart>
+                      <Pie
+                        data={(b.policiesByPlan || []).map((p) => ({ name: formatLabel(p.plan), value: p.count, revenue: p.revenue }))}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={48}
+                        outerRadius={80}
+                        paddingAngle={3}
+                      >
+                        {(b.policiesByPlan || []).map((_, idx) => (
+                          <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(val, name, props) => [`${val} policies (₹${props?.payload?.revenue || 0})`, name]} />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+
+                <ChartCard title="Claims by Weather Trigger" subtitle="Volume across disruption types">
+                  <ResponsiveContainer width="100%" height={230}>
+                    <BarChart data={(b.claimsByTrigger || []).map((t) => ({ ...t, name: getTriggerLabel(t.triggerType) }))} layout="vertical">
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
+                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <YAxis type="category" dataKey="name" width={95} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="count" name="Claims" fill="#18181b" radius={[0, 6, 6, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+              </section>
+
+              {/* Top Cities & Recent Logins */}
+              <section className="grid gap-5 lg:grid-cols-[1.3fr_0.7fr]">
+                <div className="card-premium overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
+                    <div>
+                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Top Cities Performance</h3>
+                      <p className="text-xs text-zinc-500">Riders, active policies, revenue, and claims by city</p>
+                    </div>
+                    <button type="button" onClick={() => setActiveTab("users")} className="text-xs font-semibold text-[#c2410c] hover:underline dark:text-[#fb923c]">
+                      View all riders →
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:bg-[#0b0c0e]">
+                        <tr>
+                          <th className="px-5 py-3">City</th>
+                          <th className="px-5 py-3">Riders</th>
+                          <th className="px-5 py-3">Active Policies</th>
+                          <th className="px-5 py-3">Revenue</th>
+                          <th className="px-5 py-3">Claims</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                        {(b.usersByCity || []).length === 0 ? (
+                          <tr>
+                            <td colSpan="5" className="px-5 py-6 text-center text-zinc-500">No city data yet.</td>
+                          </tr>
+                        ) : (
+                          (b.usersByCity || []).map((c) => (
+                            <tr key={c.city} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                              <td className="px-5 py-3 font-semibold text-zinc-900 dark:text-white">{c.city}</td>
+                              <td className="tabular-nums px-5 py-3">{c.riders}</td>
+                              <td className="tabular-nums px-5 py-3">{c.activePolicies}</td>
+                              <td className="tabular-nums px-5 py-3 font-semibold">₹{c.revenue}</td>
+                              <td className="tabular-nums px-5 py-3">{c.claims}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="card-premium overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
+                    <div>
+                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Latest Logins</h3>
+                      <p className="text-xs text-zinc-500">Real-time session events</p>
+                    </div>
+                    <button type="button" onClick={() => setActiveTab("logins")} className="text-xs font-semibold text-[#c2410c] hover:underline dark:text-[#fb923c]">
+                      Full log →
+                    </button>
+                  </div>
+                  <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    {recentLogins.length === 0 ? (
+                      <p className="px-5 py-6 text-center text-xs text-zinc-500">No login events recorded yet.</p>
+                    ) : (
+                      recentLogins.map((l) => (
+                        <button
+                          key={l._id}
+                          type="button"
+                          onClick={() => l.userId && setInspectUserId(l.userId)}
+                          className="flex w-full items-start justify-between gap-2 px-5 py-3 text-left text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-zinc-900 dark:text-white">
+                              {l.name || l.email || "User"}
+                            </p>
+                            <p className="truncate text-[11px] text-zinc-500">
+                              {l.role} · {l.deviceSummary}
+                            </p>
+                          </div>
+                          <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                            {formatDateTime(l.createdAt)}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Risk Tier Summary */}
+              <section className="grid gap-3.5 sm:grid-cols-3">
+                {(b.riskTiers || []).map((rt) => (
+                  <div key={rt.tier} className="card-premium p-4 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">{rt.tier} Risk Riders</p>
+                      <p className="tabular-nums mt-1 text-2xl font-bold text-zinc-950 dark:text-white">{rt.count}</p>
+                    </div>
+                    <span className="rounded-lg bg-zinc-100 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                      Avg score {rt.avgScore}
+                    </span>
+                  </div>
+                ))}
+              </section>
+            </div>
+          )
+        )}
+
+        {/* ============ RIDERS & USERS DIRECTORY TAB ============ */}
+        {activeTab === "users" && (
+          <div className="space-y-4">
+            <div className="card-premium p-4 sm:p-5">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <FilterGroup
+                  label="Search"
+                  type="text"
+                  value={userFilters.search}
+                  onChange={(e) => {
+                    setUserFilters((p) => ({ ...p, search: e.target.value }));
+                    setUsersPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  placeholder="Name, email, phone, city, Clerk ID..."
+                />
+                <FilterGroup
+                  label="Role"
+                  type="select"
+                  value={userFilters.role}
+                  onChange={(e) => {
+                    setUserFilters((p) => ({ ...p, role: e.target.value }));
+                    setUsersPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  options={[
+                    { label: "All roles", value: "all" },
+                    { label: "Riders", value: "rider" },
+                    { label: "Admins", value: "admin" }
+                  ]}
+                />
+                <FilterGroup
+                  label="Onboarding"
+                  type="select"
+                  value={userFilters.onboarding}
+                  onChange={(e) => {
+                    setUserFilters((p) => ({ ...p, onboarding: e.target.value }));
+                    setUsersPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  options={[
+                    { label: "All users", value: "all" },
+                    { label: "Onboarded", value: "onboarded" },
+                    { label: "Pending Onboarding", value: "pending" }
+                  ]}
+                />
+                <FilterGroup
+                  label="Platform"
+                  type="select"
+                  value={userFilters.platform}
+                  onChange={(e) => {
+                    setUserFilters((p) => ({ ...p, platform: e.target.value }));
+                    setUsersPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  options={[
+                    { label: "All platforms", value: "all" },
+                    ...platforms.map((p) => ({ label: p, value: p }))
+                  ]}
+                />
+                <FilterGroup
+                  label="City"
+                  type="text"
+                  value={userFilters.city}
+                  onChange={(e) => {
+                    setUserFilters((p) => ({ ...p, city: e.target.value }));
+                    setUsersPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  placeholder="Filter by city"
+                />
+                <FilterGroup
+                  label="Active Policy"
+                  type="select"
+                  value={userFilters.hasActivePolicy}
+                  onChange={(e) => {
+                    setUserFilters((p) => ({ ...p, hasActivePolicy: e.target.value }));
+                    setUsersPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  options={[
+                    { label: "All users", value: "all" },
+                    { label: "Has active policy", value: "yes" },
+                    { label: "No active policy", value: "no" }
+                  ]}
+                />
+                <FilterGroup
+                  label="Sort By"
+                  type="select"
+                  value={userFilters.sortBy}
+                  onChange={(e) => {
+                    setUserFilters((p) => ({ ...p, sortBy: e.target.value }));
+                    setUsersPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  options={[
+                    { label: "Last login", value: "last_login" },
+                    { label: "Newest joined", value: "newest" },
+                    { label: "Highest premium paid", value: "highest_premium" },
+                    { label: "Most claims", value: "most_claims" },
+                    { label: "Highest payout received", value: "highest_paid" }
+                  ]}
+                />
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserFilters({
+                        search: "", role: "all", onboarding: "all", platform: "all",
+                        city: "", hasActivePolicy: "all", sortBy: "last_login"
+                      });
+                      setUsersPagination((p) => ({ ...p, page: 1 }));
+                    }}
+                    className="btn-secondary w-full py-2.5"
+                  >
+                    Reset filters
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="card-premium overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:border-zinc-800 dark:bg-[#0b0c0e] dark:text-zinc-400">
+                    <tr>
+                      <th className="px-4 py-3">User / Identity</th>
+                      <th className="px-4 py-3">Role &amp; Status</th>
+                      <th className="px-4 py-3">Last Login &amp; IP</th>
+                      <th className="px-4 py-3">Work Profile</th>
+                      <th className="px-4 py-3">Risk</th>
+                      <th className="px-4 py-3">Policy &amp; Spend</th>
+                      <th className="px-4 py-3">Claims / Paid</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                    {usersLoading ? (
+                      <tr><td colSpan="8" className="px-5 py-12 text-center text-sm text-zinc-500">Loading users...</td></tr>
+                    ) : users.length === 0 ? (
+                      <tr><td colSpan="8" className="px-5 py-12 text-center text-sm text-zinc-500">No users match your filters.</td></tr>
+                    ) : (
+                      users.map((u) => (
+                        <tr key={u._id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-2.5">
+                              {u.avatarUrl ? (
+                                <img src={u.avatarUrl} alt={u.name} className="h-8 w-8 rounded-full object-cover" />
+                              ) : (
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-zinc-100 dark:text-zinc-950">
+                                  {(u.name || "U").slice(0, 1).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-semibold text-zinc-950 dark:text-white truncate">{u.name}</p>
+                                <p className="text-[11px] text-zinc-500 truncate">{u.email || "No email"}</p>
+                                {u.phone && <p className="font-mono text-[10px] text-zinc-400">{u.phone}</p>}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 space-y-1">
+                            <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                              u.role === "admin"
+                                ? "bg-zinc-900 text-white dark:bg-[#ea580c]/20 dark:text-[#fb923c]"
+                                : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                            }`}>
+                              <Shield className="h-3 w-3" />
+                              {u.role}
+                            </span>
+                            <div>
+                              <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                u.isOnboarded
+                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                  : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                              }`}>
+                                {u.isOnboarded ? "Onboarded" : "Pending"}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                              {formatDateTime(u.lastLoginAt)}
+                            </p>
+                            <p className="font-mono text-[10px] text-zinc-500">
+                              {u.loginCount || 0} logins · {u.authProvider || "clerk"}
+                            </p>
+                            {u.lastLoginIp && <p className="font-mono text-[10px] text-zinc-400">{u.lastLoginIp}</p>}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                              {u.platform || "—"}
+                            </p>
+                            <p className="text-[11px] text-zinc-500">
+                              {u.city || "—"}{u.pincode ? ` · ${u.pincode}` : ""}
+                            </p>
+                            {(u.averageDailyDeliveries || u.workHoursPerDay) && (
+                              <p className="text-[10px] text-zinc-400">
+                                {u.averageDailyDeliveries || 0}/day · {u.workHoursPerDay || 0}h
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {u.riskProfile ? (
+                              <div>
+                                <p className="tabular-nums font-bold text-zinc-950 dark:text-white">
+                                  {u.riskProfile.riskScore}/100
+                                </p>
+                                <p className="text-[10px] capitalize text-zinc-500">{u.riskProfile.riskTier}</p>
+                              </div>
+                            ) : (
+                              <span className="text-zinc-400">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {u.activePolicy ? (
+                              <span className="inline-flex rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#c2410c] dark:bg-[#ea580c]/15 dark:text-[#fb923c]">
+                                {u.activePolicy.plan} active
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-zinc-400">No active plan</span>
+                            )}
+                            <p className="tabular-nums mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+                              ₹{u.stats?.totalPremiumPaid || 0} ({u.stats?.totalPolicies || 0})
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <p className="tabular-nums font-semibold text-zinc-900 dark:text-zinc-100">
+                              {u.stats?.totalClaims || 0} claims
+                            </p>
+                            <p className="tabular-nums text-[11px] text-zinc-500">
+                              ₹{u.stats?.totalPaidOut || 0} paid
+                            </p>
+                            <p className="text-[10px] text-zinc-400">
+                              {u.upiId || u.bankDetails ? "Payout set" : "No UPI/Bank"}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setInspectUserId(u._id)}
+                                title="Inspect complete user dossier"
+                                className="rounded-lg border border-zinc-300 bg-white p-1.5 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleRole(u)}
+                                className="btn-secondary px-2.5 py-1 text-[11px]"
+                              >
+                                Make {u.role === "admin" ? "Rider" : "Admin"}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                pagination={usersPagination}
+                label="users"
+                onPage={(page) => setUsersPagination((p) => ({ ...p, page }))}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* ============ LOGIN ACTIVITY TAB ============ */}
+        {activeTab === "logins" && (
+          <div className="space-y-4">
+            <div className="card-premium flex flex-wrap items-center gap-3 p-4">
+              <Search className="h-4 w-4 text-zinc-500" />
+              <input
+                type="text"
+                value={loginFilters.search}
+                onChange={(e) => {
+                  setLoginFilters((p) => ({ ...p, search: e.target.value }));
+                  setLoginPagination((p) => ({ ...p, page: 1 }));
+                }}
+                placeholder="Search by name, email, IP, device, or provider..."
+                className="input-premium max-w-md py-2"
+              />
+              <select
+                value={loginFilters.role}
+                onChange={(e) => {
+                  setLoginFilters((p) => ({ ...p, role: e.target.value }));
+                  setLoginPagination((p) => ({ ...p, page: 1 }));
+                }}
+                className="input-premium w-36 py-2"
+              >
+                <option value="all">All roles</option>
+                <option value="rider">Riders</option>
+                <option value="admin">Admins</option>
+              </select>
+            </div>
+
+            <div className="card-premium overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-zinc-200 bg-zinc-50 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:border-zinc-800 dark:bg-[#0b0c0e] dark:text-zinc-400">
+                    <tr>
+                      <th className="px-5 py-3">Timestamp</th>
+                      <th className="px-5 py-3">User</th>
+                      <th className="px-5 py-3">Role</th>
+                      <th className="px-5 py-3">Onboarding</th>
+                      <th className="px-5 py-3">Auth Provider</th>
+                      <th className="px-5 py-3">Device / Browser</th>
+                      <th className="px-5 py-3">IP Address</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                    {loginLoading ? (
+                      <tr><td colSpan="7" className="px-5 py-10 text-center text-zinc-500">Loading login activity...</td></tr>
+                    ) : loginLogs.length === 0 ? (
+                      <tr><td colSpan="7" className="px-5 py-10 text-center text-zinc-500">No login events recorded yet.</td></tr>
+                    ) : (
+                      loginLogs.map((l) => (
+                        <tr
+                          key={l._id}
+                          onClick={() => (l.userId?._id || l.userId) && setInspectUserId(l.userId?._id || l.userId)}
+                          className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                        >
+                          <td className="whitespace-nowrap px-5 py-3 font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                            {formatDateTime(l.createdAt)}
+                          </td>
+                          <td className="px-5 py-3">
+                            <p className="font-semibold text-zinc-950 dark:text-white">
+                              {l.userId?.name || l.name || "Unnamed User"}
+                            </p>
+                            <p className="text-xs text-zinc-500">{l.userId?.email || l.email || "—"}</p>
+                          </td>
+                          <td className="px-5 py-3 capitalize text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                            {l.userId?.role || l.role}
+                          </td>
+                          <td className="px-5 py-3 text-xs">
+                            <span className={`inline-flex rounded px-2 py-0.5 font-medium ${
+                              (l.userId?.isOnboarded ?? l.isOnboarded)
+                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                            }`}>
+                              {(l.userId?.isOnboarded ?? l.isOnboarded) ? "Onboarded" : "Pending"}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3 text-xs capitalize text-zinc-600 dark:text-zinc-300">
+                            {l.authProvider || "clerk"}
+                          </td>
+                          <td className="px-5 py-3 text-xs text-zinc-700 dark:text-zinc-300">
+                            {l.deviceSummary || "Unknown"}
+                          </td>
+                          <td className="px-5 py-3 font-mono text-xs text-zinc-500">
+                            {l.ipAddress || "—"}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                pagination={loginPagination}
+                label="login events"
+                onPage={(page) => setLoginPagination((p) => ({ ...p, page }))}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* ============ CLAIMS QUEUE TAB ============ */}
         {activeTab === "claims" && (
-          <div className="space-y-6">
-            {error && (
-              <div className="flex items-center justify-between rounded-xl border border-zinc-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 dark:border-zinc-700 dark:bg-rose-500/10 dark:text-rose-300">
-                <span>{error}</span>
-                <button type="button" onClick={handleRefresh} className="underline">
-                  Retry
-                </button>
+          <div className="space-y-4">
+            {claimsError && (
+              <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                <span>{claimsError}</span>
+                <button type="button" onClick={fetchClaims} className="underline">Retry</button>
               </div>
             )}
 
-            {/* Compact Analytics */}
-            <section className="grid gap-4 lg:grid-cols-3">
-              <div className="card-premium p-5">
-                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Claims by Status</h3>
-                <div className="mt-4 space-y-2.5">
-                  {statusChartData.map((entry) => (
-                    <div key={entry.status} className="flex items-center gap-2.5 text-sm">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: statusColors[entry.status] }}
-                      />
-                      <span className="text-zinc-700 dark:text-zinc-300">{entry.name}</span>
-                      <span className="tabular-nums ml-auto font-semibold text-zinc-950 dark:text-white">
-                        {entry.value}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="card-premium p-5">
-                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Triggers by Type</h3>
-                <div className="mt-4 space-y-3">
-                  {triggerChartData.map((entry) => (
-                    <div key={entry.triggerType} className="space-y-1">
-                      <div className="flex justify-between text-xs font-medium">
-                        <span className="text-zinc-700 dark:text-zinc-300">{entry.label}</span>
-                        <span className="tabular-nums text-zinc-950 dark:text-white">{entry.count}</span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                        <div
-                          className="h-full rounded-full bg-zinc-900 dark:bg-[#ea580c]"
-                          style={{ width: `${Math.min((entry.count / maxTriggerCount) * 100, 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="card-premium p-5">
-                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Action Queue</h3>
-                <div className="mt-4 space-y-2.5 text-sm">
-                  <QueueRow label="Awaiting Fund Approval" value={queueCounts?.pendingApproval || 0} />
-                  <QueueRow label="High-Risk Review" value={queueCounts?.underReview || 0} />
-                  <QueueRow label="Pending Worker Appeals" value={queueCounts?.pendingAppeals || 0} />
-                  <QueueRow label="Failed Payouts" value={queueCounts?.failedPayouts || 0} />
-                </div>
-              </div>
-            </section>
-
-            {/* Filters */}
             <div className="card-premium p-4 sm:p-5">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <FilterGroup
                   label="Search"
                   type="text"
                   value={filters.search}
-                  onChange={(e) => handleFilterChange("search", e.target.value)}
-                  placeholder="ID, name, email, city..."
+                  onChange={(e) => {
+                    setFilters((p) => ({ ...p, search: e.target.value }));
+                    setClaimsPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  placeholder="ID, name, email, city, phone..."
                 />
                 <FilterGroup
                   label="Status"
                   type="select"
                   value={filters.status}
-                  onChange={(e) => handleFilterChange("status", e.target.value)}
+                  onChange={(e) => {
+                    setFilters((p) => ({ ...p, status: e.target.value }));
+                    setClaimsPagination((p) => ({ ...p, page: 1 }));
+                  }}
                   options={[
                     { label: "All statuses", value: "all" },
                     { label: "Awaiting Approval", value: "pending_approval" },
@@ -563,7 +1204,10 @@ const AdminDashboard = () => {
                   label="Trigger"
                   type="select"
                   value={filters.triggerType}
-                  onChange={(e) => handleFilterChange("triggerType", e.target.value)}
+                  onChange={(e) => {
+                    setFilters((p) => ({ ...p, triggerType: e.target.value }));
+                    setClaimsPagination((p) => ({ ...p, page: 1 }));
+                  }}
                   options={[
                     { label: "All triggers", value: "all" },
                     ...triggerKeys.map((k) => ({ label: getTriggerLabel(k), value: k }))
@@ -573,7 +1217,10 @@ const AdminDashboard = () => {
                   label="Risk Band"
                   type="select"
                   value={filters.riskBand}
-                  onChange={(e) => handleFilterChange("riskBand", e.target.value)}
+                  onChange={(e) => {
+                    setFilters((p) => ({ ...p, riskBand: e.target.value }));
+                    setClaimsPagination((p) => ({ ...p, page: 1 }));
+                  }}
                   options={[
                     { label: "All bands", value: "all" },
                     { label: "Low (0–30)", value: "low" },
@@ -585,14 +1232,20 @@ const AdminDashboard = () => {
                   label="City"
                   type="text"
                   value={filters.city}
-                  onChange={(e) => handleFilterChange("city", e.target.value)}
+                  onChange={(e) => {
+                    setFilters((p) => ({ ...p, city: e.target.value }));
+                    setClaimsPagination((p) => ({ ...p, page: 1 }));
+                  }}
                   placeholder="Filter by city"
                 />
                 <FilterGroup
                   label="Appealed Only"
                   type="select"
                   value={filters.appealedOnly}
-                  onChange={(e) => handleFilterChange("appealedOnly", e.target.value)}
+                  onChange={(e) => {
+                    setFilters((p) => ({ ...p, appealedOnly: e.target.value }));
+                    setClaimsPagination((p) => ({ ...p, page: 1 }));
+                  }}
                   options={[
                     { label: "All claims", value: "" },
                     { label: "Appealed only", value: "true" },
@@ -603,7 +1256,10 @@ const AdminDashboard = () => {
                   label="Sort By"
                   type="select"
                   value={filters.sortBy}
-                  onChange={(e) => handleFilterChange("sortBy", e.target.value)}
+                  onChange={(e) => {
+                    setFilters((p) => ({ ...p, sortBy: e.target.value }));
+                    setClaimsPagination((p) => ({ ...p, page: 1 }));
+                  }}
                   options={[
                     { label: "Newest first", value: "newest" },
                     { label: "Oldest first", value: "oldest" },
@@ -616,16 +1272,10 @@ const AdminDashboard = () => {
                     type="button"
                     onClick={() => {
                       setFilters({
-                        search: "",
-                        status: "all",
-                        triggerType: "all",
-                        city: "",
-                        riskBand: "all",
-                        paymentStatus: "all",
-                        appealedOnly: "",
-                        sortBy: "newest"
+                        search: "", status: "all", triggerType: "all", city: "",
+                        riskBand: "all", appealedOnly: "", sortBy: "newest"
                       });
-                      setPagination((prev) => ({ ...prev, page: 1 }));
+                      setClaimsPagination((p) => ({ ...p, page: 1 }));
                       setSelectedClaimIds(new Set());
                     }}
                     className="btn-secondary w-full py-2.5"
@@ -636,11 +1286,10 @@ const AdminDashboard = () => {
               </div>
             </div>
 
-            {/* Bulk Approve Action Bar */}
             {selectedClaimIds.size > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 dark:border-orange-500/30 dark:bg-[#ea580c]/10">
                 <span className="text-sm font-semibold text-[#c2410c] dark:text-[#fb923c]">
-                  {selectedClaimIds.size} low-risk claim(s) selected for bulk approval
+                  {selectedClaimIds.size} low-risk claim(s) selected
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
@@ -650,12 +1299,7 @@ const AdminDashboard = () => {
                     placeholder="Approval note (optional)"
                     className="input-premium w-56 py-1.5 text-xs"
                   />
-                  <button
-                    type="button"
-                    onClick={handleBulkApprove}
-                    disabled={refreshing}
-                    className="btn-emerald py-1.5 text-xs"
-                  >
+                  <button type="button" onClick={handleBulkApprove} disabled={refreshing} className="btn-emerald py-1.5 text-xs">
                     <CheckCircle2 className="h-4 w-4" />
                     Bulk approve funds
                   </button>
@@ -663,7 +1307,6 @@ const AdminDashboard = () => {
               </div>
             )}
 
-            {/* Claims Table */}
             <div className="card-premium overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
@@ -672,18 +1315,14 @@ const AdminDashboard = () => {
                       <th className="w-10 px-4 py-3">
                         <input
                           type="checkbox"
-                          title="Select all eligible low-risk pending claims"
-                          checked={
-                            eligibleForBulk.length > 0 &&
-                            selectedClaimIds.size === eligibleForBulk.length
-                          }
+                          checked={eligibleForBulk.length > 0 && selectedClaimIds.size === eligibleForBulk.length}
                           disabled={eligibleForBulk.length === 0}
                           onChange={toggleSelectAllEligible}
-                          className="h-4 w-4 rounded border-zinc-300 accent-zinc-900 dark:accent-[#f97316]"
+                          className="h-4 w-4 rounded accent-zinc-900 dark:accent-[#f97316]"
                         />
                       </th>
                       <th className="px-4 py-3">Claim</th>
-                      <th className="px-4 py-3">Worker</th>
+                      <th className="px-4 py-3">Rider</th>
                       <th className="px-4 py-3">City</th>
                       <th className="px-4 py-3">Trigger</th>
                       <th className="px-4 py-3">Amount</th>
@@ -693,83 +1332,50 @@ const AdminDashboard = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                    {loading ? (
-                      <tr>
-                        <td colSpan="9" className="px-6 py-12 text-center text-sm text-zinc-500 dark:text-zinc-400">
-                          Loading claims...
-                        </td>
-                      </tr>
+                    {claimsLoading ? (
+                      <tr><td colSpan="9" className="px-6 py-12 text-center text-sm text-zinc-500">Loading claims...</td></tr>
                     ) : claims.length === 0 ? (
-                      <tr>
-                        <td colSpan="9" className="px-6 py-12 text-center text-sm text-zinc-600 dark:text-zinc-400">
-                          No claims match your current filters.
-                        </td>
-                      </tr>
+                      <tr><td colSpan="9" className="px-6 py-12 text-center text-sm text-zinc-500">No claims match your current filters.</td></tr>
                     ) : (
                       claims.map((claim) => {
-                        const bulkEligible =
-                          claim.status === "pending_approval" &&
-                          claim.fraudRiskScore >= 0 &&
-                          claim.fraudRiskScore <= 30;
+                        const bulkEligible = claim.status === "pending_approval" && claim.fraudRiskScore >= 0 && claim.fraudRiskScore <= 30;
                         return (
-                          <tr
-                            key={claim._id}
-                            className="transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
-                          >
+                          <tr key={claim._id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                             <td className="px-4 py-3.5">
                               <input
                                 type="checkbox"
                                 disabled={!bulkEligible}
                                 checked={selectedClaimIds.has(claim._id)}
                                 onChange={() => toggleSelectClaim(claim._id)}
-                                title={
-                                  bulkEligible
-                                    ? "Select for bulk approval"
-                                    : "Only low-risk (0–30) pending claims are bulk-eligible"
-                                }
-                                className="h-4 w-4 rounded border-zinc-300 accent-zinc-900 disabled:opacity-30 dark:accent-[#f97316]"
+                                className="h-4 w-4 rounded accent-zinc-900 disabled:opacity-30 dark:accent-[#f97316]"
                               />
                             </td>
-                            <td className="px-4 py-3.5 font-mono text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                            <td className="px-4 py-3.5 font-mono text-xs text-zinc-600 dark:text-zinc-300">
                               #{claim._id?.slice(-8)}
                             </td>
                             <td className="px-4 py-3.5">
-                              <div className="font-semibold text-zinc-950 dark:text-white">
-                                {claim.userId?.name || "Unknown"}
-                              </div>
-                              <div className="text-xs text-zinc-600 dark:text-zinc-400">
-                                {claim.userId?.email || "—"}
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() => claim.userId?._id && setInspectUserId(claim.userId._id)}
+                                className="text-left hover:underline"
+                              >
+                                <div className="font-semibold text-zinc-950 dark:text-white">{claim.userId?.name || "Unknown"}</div>
+                                <div className="text-xs text-zinc-500">{claim.userId?.email || "—"}</div>
+                              </button>
                             </td>
-                            <td className="px-4 py-3.5 text-zinc-700 dark:text-zinc-300">
-                              {claim.userId?.city || "—"}
-                            </td>
-                            <td className="px-4 py-3.5 font-medium text-zinc-800 dark:text-zinc-200">
-                              {getTriggerLabel(claim.triggerType)}
-                            </td>
-                            <td className="tabular-nums px-4 py-3.5 font-bold text-zinc-950 dark:text-white">
-                              ₹{claim.claimAmount || 0}
-                            </td>
+                            <td className="px-4 py-3.5 text-zinc-700 dark:text-zinc-300">{claim.userId?.city || "—"}</td>
+                            <td className="px-4 py-3.5 font-medium text-zinc-800 dark:text-zinc-200">{getTriggerLabel(claim.triggerType)}</td>
+                            <td className="tabular-nums px-4 py-3.5 font-bold text-zinc-950 dark:text-white">₹{claim.claimAmount || 0}</td>
                             <td className="px-4 py-3.5">
-                              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                                <span
-                                  className={`h-2 w-2 rounded-full ${
-                                    claim.fraudRiskScore >= 61
-                                      ? "bg-rose-500"
-                                      : claim.fraudRiskScore >= 31
-                                        ? "bg-zinc-500"
-                                        : "bg-[#ea580c]"
-                                  }`}
-                                />
+                              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold">
+                                <span className={`h-2 w-2 rounded-full ${
+                                  claim.fraudRiskScore >= 61 ? "bg-rose-500" : claim.fraudRiskScore >= 31 ? "bg-zinc-500" : "bg-[#ea580c]"
+                                }`} />
                                 {claim.fraudRiskScore ?? 0}
                               </span>
                             </td>
                             <td className="px-4 py-3.5">
-                              <span
-                                className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${
-                                  statusBadges[claim.status] || statusBadges.pending
-                                }`}
-                              >
+                              <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${statusBadges[claim.status] || statusBadges.pending}`}>
                                 {statusLabels[claim.status] || claim.status}
                               </span>
                             </td>
@@ -778,19 +1384,17 @@ const AdminDashboard = () => {
                                 <button
                                   type="button"
                                   onClick={() => setInspectClaimId(claim._id)}
-                                  title="Inspect fraud assessment & timeline"
-                                  className="rounded-lg border border-zinc-300 bg-white p-1.5 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                                  className="rounded-lg border border-zinc-300 bg-white p-1.5 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                 </button>
-                                {(claim.status === "under_review" ||
-                                  claim.status === "pending_approval") && (
+                                {(claim.status === "under_review" || claim.status === "pending_approval") && (
                                   <>
                                     <button
                                       type="button"
                                       onClick={() => handleQuickApprove(claim)}
                                       disabled={actionLoading.has(claim._id)}
-                                      className="rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-[#c2410c] hover:bg-orange-50 disabled:opacity-50 dark:border-orange-500/30 dark:bg-[#ea580c]/15 dark:text-[#fb923c]"
+                                      className="rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-[#c2410c] disabled:opacity-50 dark:border-orange-500/30 dark:bg-[#ea580c]/15 dark:text-[#fb923c]"
                                     >
                                       Approve
                                     </button>
@@ -798,7 +1402,7 @@ const AdminDashboard = () => {
                                       type="button"
                                       onClick={() => handleQuickReject(claim)}
                                       disabled={actionLoading.has(claim._id)}
-                                      className="rounded-lg border border-zinc-300 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-rose-500/15 dark:text-rose-300"
+                                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 disabled:opacity-50 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
                                     >
                                       Reject
                                     </button>
@@ -807,12 +1411,9 @@ const AdminDashboard = () => {
                                 {claim.payouts?.some((p) => p.status === "failed") && (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      const failed = claim.payouts.find((p) => p.status === "failed");
-                                      handleRetryPayout(failed._id, claim._id);
-                                    }}
+                                    onClick={() => handleRetryPayout(claim.payouts.find((p) => p.status === "failed")._id, claim._id)}
                                     disabled={actionLoading.has(claim._id)}
-                                    className="rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-500/15 dark:text-zinc-200"
+                                    className="btn-secondary px-2.5 py-1 text-xs"
                                   >
                                     Retry
                                   </button>
@@ -826,158 +1427,125 @@ const AdminDashboard = () => {
                   </tbody>
                 </table>
               </div>
-
-              {pagination.total > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 bg-zinc-50 px-5 py-3 dark:border-zinc-800 dark:bg-[#0b0c0e]">
-                  <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
-                    Showing{" "}
-                    <span className="tabular-nums font-bold text-zinc-950 dark:text-white">
-                      {(pagination.page - 1) * pagination.limit + 1}–
-                      {Math.min(pagination.page * pagination.limit, pagination.total)}
-                    </span>{" "}
-                    of{" "}
-                    <span className="tabular-nums font-bold text-zinc-950 dark:text-white">
-                      {pagination.total}
-                    </span>{" "}
-                    claims
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPagination((prev) => ({ ...prev, page: prev.page - 1 }))}
-                      disabled={pagination.page === 1}
-                      className="btn-secondary px-3 py-1.5 text-xs"
-                    >
-                      Previous
-                    </button>
-                    <span className="tabular-nums px-1 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                      {pagination.page} / {pagination.totalPages}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setPagination((prev) => ({ ...prev, page: prev.page + 1 }))}
-                      disabled={pagination.page >= pagination.totalPages}
-                      className="btn-secondary px-3 py-1.5 text-xs"
-                    >
-                      Next
-                    </button>
-                  </div>
-                </div>
-              )}
+              <PaginationBar
+                pagination={claimsPagination}
+                label="claims"
+                onPage={(page) => setClaimsPagination((p) => ({ ...p, page }))}
+              />
             </div>
           </div>
         )}
 
-        {/* USERS & ROLES TAB */}
-        {activeTab === "users" && (
+        {/* ============ POLICIES & RAZORPAY PAYMENTS TAB ============ */}
+        {activeTab === "policies" && (
           <div className="space-y-4">
+            {policySummary && (
+              <div className="grid gap-3.5 sm:grid-cols-4">
+                <StatCard label="Total Revenue" value={`₹${Math.round(policySummary.totalRevenue || 0)}`} icon={Wallet} />
+                <StatCard label="Total Policies" value={policySummary.totalPolicies || 0} icon={FileText} />
+                <StatCard label="Active Now" value={policySummary.activePolicies || 0} icon={ShieldCheck} />
+                <StatCard label="Razorpay Verified" value={policySummary.razorpayVerified || 0} icon={CreditCard} />
+              </div>
+            )}
+
             <div className="card-premium flex flex-wrap items-center gap-3 p-4">
               <Search className="h-4 w-4 text-zinc-500" />
               <input
                 type="text"
-                value={usersSearch}
-                onChange={(e) => setUsersSearch(e.target.value)}
-                placeholder="Search users by name, email, or city..."
-                className="input-premium max-w-md py-2"
+                value={policyFilters.search}
+                onChange={(e) => {
+                  setPolicyFilters((p) => ({ ...p, search: e.target.value }));
+                  setPoliciesPagination((p) => ({ ...p, page: 1 }));
+                }}
+                placeholder="Search rider, email, city, or Razorpay ID..."
+                className="input-premium max-w-sm py-2"
               />
-              <button type="button" onClick={fetchUsers} className="btn-secondary py-2 text-xs">
-                Search
-              </button>
+              <select
+                value={policyFilters.plan}
+                onChange={(e) => {
+                  setPolicyFilters((p) => ({ ...p, plan: e.target.value }));
+                  setPoliciesPagination((p) => ({ ...p, page: 1 }));
+                }}
+                className="input-premium w-36 py-2"
+              >
+                <option value="all">All plans</option>
+                <option value="bronze">Bronze</option>
+                <option value="silver">Silver</option>
+                <option value="diamond">Diamond</option>
+              </select>
+              <select
+                value={policyFilters.status}
+                onChange={(e) => {
+                  setPolicyFilters((p) => ({ ...p, status: e.target.value }));
+                  setPoliciesPagination((p) => ({ ...p, page: 1 }));
+                }}
+                className="input-premium w-36 py-2"
+              >
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="expired">Expired</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
             </div>
 
             <div className="card-premium overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-zinc-200 bg-zinc-50 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:border-zinc-800 dark:bg-[#0b0c0e] dark:text-zinc-400">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:border-zinc-800 dark:bg-[#0b0c0e] dark:text-zinc-400">
                     <tr>
-                      <th className="px-5 py-3">User</th>
-                      <th className="px-5 py-3">City</th>
-                      <th className="px-5 py-3">Platform</th>
-                      <th className="px-5 py-3">Payout Destination</th>
-                      <th className="px-5 py-3">Role</th>
-                      <th className="px-5 py-3 text-right">Action</th>
+                      <th className="px-4 py-3">Rider</th>
+                      <th className="px-4 py-3">City / Platform</th>
+                      <th className="px-4 py-3">Plan</th>
+                      <th className="px-4 py-3">Period</th>
+                      <th className="px-4 py-3">Premium</th>
+                      <th className="px-4 py-3">Razorpay Order / Payment</th>
+                      <th className="px-4 py-3">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                    {usersLoading ? (
-                      <tr>
-                        <td colSpan="6" className="px-5 py-10 text-center text-zinc-500">
-                          Loading users...
-                        </td>
-                      </tr>
-                    ) : users.length === 0 ? (
-                      <tr>
-                        <td colSpan="6" className="px-5 py-10 text-center text-zinc-500">
-                          No users found.
-                        </td>
-                      </tr>
+                    {policiesLoading ? (
+                      <tr><td colSpan="7" className="px-5 py-10 text-center text-zinc-500">Loading policies...</td></tr>
+                    ) : policies.length === 0 ? (
+                      <tr><td colSpan="7" className="px-5 py-10 text-center text-zinc-500">No policies found.</td></tr>
                     ) : (
-                      users.map((u) => (
-                        <tr key={u._id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
-                          <td className="px-5 py-3.5">
-                            <div className="font-semibold text-zinc-950 dark:text-white">
-                              {u.name || "Unnamed User"}
-                            </div>
-                            <div className="text-xs text-zinc-600 dark:text-zinc-400">
-                              {u.email}
-                            </div>
-                          </td>
-                          <td className="px-5 py-3.5 text-zinc-700 dark:text-zinc-300">
-                            {u.city || "—"}
-                          </td>
-                          <td className="px-5 py-3.5 text-zinc-700 dark:text-zinc-300">
-                            {u.platform || "—"}
-                          </td>
-                          <td className="px-5 py-3.5 font-mono text-xs text-zinc-700 dark:text-zinc-300">
-                            {u.preferredPayoutMethod === "bank" && u.bankDetails ? (
-                              <div>
-                                <div className="font-semibold text-zinc-900 dark:text-zinc-100">
-                                  {u.bankDetails.bankName} {u.bankDetails.accountNumberMasked}
-                                </div>
-                                <div className="text-[11px] text-zinc-500">
-                                  IFSC: {u.bankDetails.ifscCode}
-                                </div>
-                              </div>
-                            ) : u.upiId ? (
-                              <div>
-                                <div className="font-semibold text-zinc-900 dark:text-zinc-100">
-                                  {u.upiId}
-                                </div>
-                                <div className="text-[11px] text-zinc-500">UPI</div>
-                              </div>
-                            ) : u.bankDetails ? (
-                              <div>
-                                <div className="font-semibold text-zinc-900 dark:text-zinc-100">
-                                  {u.bankDetails.bankName} {u.bankDetails.accountNumberMasked}
-                                </div>
-                                <div className="text-[11px] text-zinc-500">
-                                  IFSC: {u.bankDetails.ifscCode}
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-zinc-800 dark:text-zinc-200">Not set</span>
-                            )}
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold capitalize ${
-                                u.role === "admin"
-                                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-orange-500/30 dark:bg-[#ea580c]/20 dark:text-[#fb923c]"
-                                  : "border-zinc-200 bg-zinc-100 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                              }`}
-                            >
-                              <Shield className="h-3 w-3" />
-                              {u.role}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3.5 text-right">
+                      policies.map((p) => (
+                        <tr key={p._id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                          <td className="px-4 py-3">
                             <button
                               type="button"
-                              onClick={() => handleToggleRole(u)}
-                              className="btn-secondary px-3 py-1.5 text-xs"
+                              onClick={() => p.userId?._id && setInspectUserId(p.userId._id)}
+                              className="text-left hover:underline"
                             >
-                              Make {u.role === "admin" ? "Rider" : "Admin"}
+                              <p className="font-semibold text-zinc-950 dark:text-white">{p.userId?.name || "Unknown"}</p>
+                              <p className="text-[11px] text-zinc-500">{p.userId?.email || "—"}</p>
                             </button>
+                          </td>
+                          <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
+                            {p.userId?.city || "—"} · {p.userId?.platform || "—"}
+                          </td>
+                          <td className="px-4 py-3 font-semibold capitalize text-zinc-950 dark:text-white">{p.plan}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-zinc-600 dark:text-zinc-300">
+                            {formatDate(p.weekStartDate)} – {formatDate(p.weekEndDate)}
+                          </td>
+                          <td className="tabular-nums px-4 py-3 font-bold text-zinc-950 dark:text-white">₹{p.premium}</td>
+                          <td className="px-4 py-3 font-mono text-[10px] text-zinc-500">
+                            {p.razorpayPaymentId ? (
+                              <div>
+                                <p className="font-semibold text-emerald-700 dark:text-emerald-300">{p.razorpayPaymentId}</p>
+                                {p.razorpayOrderId && <p>{p.razorpayOrderId}</p>}
+                              </div>
+                            ) : (
+                              <span className="text-zinc-400">Legacy / Pre-Razorpay</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`inline-flex rounded px-2 py-0.5 font-semibold capitalize ${
+                              p.isCurrentlyActive
+                                ? "bg-orange-50 text-[#c2410c] dark:bg-[#ea580c]/15 dark:text-[#fb923c]"
+                                : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                            }`}>
+                              {p.isCurrentlyActive ? "active" : p.status}
+                            </span>
                           </td>
                         </tr>
                       ))
@@ -985,20 +1553,21 @@ const AdminDashboard = () => {
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                pagination={policiesPagination}
+                label="policies"
+                onPage={(page) => setPoliciesPagination((p) => ({ ...p, page }))}
+              />
             </div>
           </div>
         )}
 
-        {/* AUDIT LOG TAB */}
+        {/* ============ AUDIT LOG TAB ============ */}
         {activeTab === "audit" && (
           <div className="card-premium overflow-hidden">
             <div className="border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
-              <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-                Immutable Admin Audit Log
-              </h2>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                History of all admin actions.
-              </p>
+              <h2 className="text-base font-bold text-zinc-950 dark:text-white">Immutable Admin Audit Log</h2>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">History of all admin actions.</p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -1013,17 +1582,9 @@ const AdminDashboard = () => {
                 </thead>
                 <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                   {logsLoading ? (
-                    <tr>
-                      <td colSpan="5" className="px-5 py-10 text-center text-zinc-500">
-                        Loading audit logs...
-                      </td>
-                    </tr>
+                    <tr><td colSpan="5" className="px-5 py-10 text-center text-zinc-500">Loading audit logs...</td></tr>
                   ) : auditLogs.length === 0 ? (
-                    <tr>
-                      <td colSpan="5" className="px-5 py-10 text-center text-zinc-600 dark:text-zinc-400">
-                        No admin actions recorded yet.
-                      </td>
-                    </tr>
+                    <tr><td colSpan="5" className="px-5 py-10 text-center text-zinc-500">No admin actions recorded yet.</td></tr>
                   ) : (
                     auditLogs.map((log) => (
                       <tr key={log._id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
@@ -1031,19 +1592,14 @@ const AdminDashboard = () => {
                           {formatDateTime(log.createdAt)}
                         </td>
                         <td className="px-5 py-3">
-                          <div className="font-medium text-zinc-900 dark:text-white">
-                            {log.adminName || "Admin"}
-                          </div>
-                          <div className="text-xs text-zinc-600 dark:text-zinc-400">
-                            {log.adminEmail}
-                          </div>
+                          <div className="font-medium text-zinc-900 dark:text-white">{log.adminName || "Admin"}</div>
+                          <div className="text-xs text-zinc-500">{log.adminEmail}</div>
                         </td>
-                        <td className="px-5 py-3 font-mono text-xs font-semibold text-zinc-900 dark:text-[#fb923c]">
+                        <td className="px-5 py-3 font-mono text-xs font-semibold text-[#c2410c] dark:text-[#fb923c]">
                           {log.action}
                         </td>
                         <td className="px-5 py-3 font-mono text-xs text-zinc-600 dark:text-zinc-300">
-                          {log.targetType}
-                          {log.targetId ? ` #${String(log.targetId).slice(-8)}` : ""}
+                          {log.targetType}{log.targetId ? ` #${String(log.targetId).slice(-8)}` : ""}
                         </td>
                         <td className="max-w-xs truncate px-5 py-3 text-zinc-700 dark:text-zinc-300">
                           {log.note || "—"}
@@ -1057,7 +1613,7 @@ const AdminDashboard = () => {
           </div>
         )}
 
-        {/* WEATHER SIMULATOR TAB */}
+        {/* ============ TRIGGER SIMULATOR TAB ============ */}
         {activeTab === "simulator" && <TriggerSimulator />}
       </main>
 
@@ -1067,7 +1623,18 @@ const AdminDashboard = () => {
           onClose={() => setInspectClaimId(null)}
           onActionComplete={() => {
             fetchClaims();
-            fetchStats();
+            fetchOverview();
+          }}
+        />
+      )}
+
+      {inspectUserId && (
+        <UserDetailDrawer
+          userId={inspectUserId}
+          onClose={() => setInspectUserId(null)}
+          onRoleUpdated={() => {
+            fetchUsers();
+            fetchOverview();
           }}
         />
       )}
@@ -1075,20 +1642,22 @@ const AdminDashboard = () => {
   );
 };
 
-const StatCard = ({ label, value, icon: Icon }) => (
+const StatCard = ({ label, value, sub, icon: Icon }) => (
   <div className="card-premium p-4">
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">{label}</span>
-      <Icon className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+      {Icon && <Icon className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
     </div>
     <p className="tabular-nums mt-2 text-2xl font-bold text-zinc-950 dark:text-white">{value}</p>
+    {sub && <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{sub}</p>}
   </div>
 );
 
-const QueueRow = ({ label, value }) => (
-  <div className="flex items-center justify-between border-b border-zinc-100 pb-2 last:border-0 last:pb-0 dark:border-zinc-800">
-    <span className="text-zinc-700 dark:text-zinc-300">{label}</span>
-    <span className="tabular-nums font-bold text-zinc-950 dark:text-white">{value}</span>
+const ChartCard = ({ title, subtitle, children }) => (
+  <div className="card-premium p-5">
+    <h3 className="text-sm font-bold text-zinc-950 dark:text-white">{title}</h3>
+    {subtitle && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
+    <div className="mt-4">{children}</div>
   </div>
 );
 
@@ -1098,9 +1667,7 @@ const FilterGroup = ({ label, type, value, onChange, placeholder, options }) => 
     {type === "select" ? (
       <select className="input-premium py-2" value={value} onChange={onChange}>
         {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
+          <option key={opt.value} value={opt.value}>{opt.label}</option>
         ))}
       </select>
     ) : (
@@ -1114,5 +1681,42 @@ const FilterGroup = ({ label, type, value, onChange, placeholder, options }) => 
     )}
   </div>
 );
+
+const PaginationBar = ({ pagination, label, onPage }) => {
+  if (!pagination || pagination.total <= 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 bg-zinc-50 px-5 py-3 dark:border-zinc-800 dark:bg-[#0b0c0e]">
+      <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+        Showing{" "}
+        <span className="tabular-nums font-bold text-zinc-950 dark:text-white">
+          {(pagination.page - 1) * pagination.limit + 1}–
+          {Math.min(pagination.page * pagination.limit, pagination.total)}
+        </span>{" "}
+        of <span className="tabular-nums font-bold text-zinc-950 dark:text-white">{pagination.total}</span> {label}
+      </p>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onPage(pagination.page - 1)}
+          disabled={pagination.page <= 1}
+          className="btn-secondary px-3 py-1.5 text-xs"
+        >
+          Previous
+        </button>
+        <span className="tabular-nums px-1 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+          {pagination.page} / {Math.max(1, pagination.totalPages)}
+        </span>
+        <button
+          type="button"
+          onClick={() => onPage(pagination.page + 1)}
+          disabled={pagination.page >= pagination.totalPages}
+          className="btn-secondary px-3 py-1.5 text-xs"
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+};
 
 export default AdminDashboard;

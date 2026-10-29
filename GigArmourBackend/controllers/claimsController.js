@@ -378,9 +378,15 @@ const claimsController = {
         filters.triggerType = triggerType;
       }
 
-      // City filter (case-insensitive)
+      // City filter (resolve matching User IDs since userId is an ObjectId ref)
       if (city) {
-        filters.$or = [{ "userId.city": { $regex: new RegExp(city, "i") } }];
+        const escapedCity = city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const cityUsers = await User.find({
+          city: { $regex: new RegExp(escapedCity, "i") }
+        })
+          .select("_id")
+          .lean();
+        filters.userId = { $in: cityUsers.map((u) => u._id) };
       }
 
       // Risk band filter (maps to fraudRiskScore ranges)
@@ -399,19 +405,36 @@ const claimsController = {
         filters["appeal.isAppealed"] = true;
       }
 
-      // Search: match claim _id (if valid ObjectId) or rider name/email/city/platform
+      // Search: match claim _id (if valid ObjectId) or matching rider User docs
       if (search) {
+        const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const rx = new RegExp(escapedSearch, "i");
+        const matchingUsers = await User.find({
+          $or: [
+            { name: rx },
+            { email: rx },
+            { city: rx },
+            { platform: rx },
+            { phone: rx }
+          ]
+        })
+          .select("_id")
+          .lean();
         const searchConditions = [];
         if (mongoose.Types.ObjectId.isValid(search)) {
           searchConditions.push({ _id: new mongoose.Types.ObjectId(search) });
         }
-        searchConditions.push(
-          { "userId.name": { $regex: new RegExp(search, "i") } },
-          { "userId.email": { $regex: new RegExp(search, "i") } },
-          { "userId.city": { $regex: new RegExp(search, "i") } },
-          { "userId.platform": { $regex: new RegExp(search, "i") } }
-        );
-        filters.$or = [...(filters.$or || []), ...searchConditions];
+        if (matchingUsers.length > 0) {
+          searchConditions.push({
+            userId: { $in: matchingUsers.map((u) => u._id) }
+          });
+        }
+        if (searchConditions.length === 0) {
+          // Guaranteed empty result without throwing
+          filters._id = null;
+        } else {
+          filters.$and = [...(filters.$and || []), { $or: searchConditions }];
+        }
       }
 
       // Sort
