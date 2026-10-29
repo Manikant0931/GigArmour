@@ -16,6 +16,11 @@ const policyPlanSchema = new mongoose.Schema(
       type: String,
       required: true
     },
+    weeklyPrice: {
+      type: Number,
+      required: true,
+      min: 1
+    },
     premiumMultiplier: {
       type: Number,
       required: true,

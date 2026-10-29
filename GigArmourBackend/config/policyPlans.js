@@ -53,7 +53,8 @@ const policyPlans = {
     label: "Bronze",
     description: "Budget protection — higher thresholds, lower payouts.",
     isActive: true,
-    premiumMultiplier: 0.75,
+    weeklyPrice: 30,
+    premiumMultiplier: 0.5,
     payoutMultiplier: 0.75,
     coverageDetails: {
       heavy_rain: {
@@ -89,6 +90,7 @@ const policyPlans = {
     label: "Silver",
     description: "Balanced protection — baseline triggers and payouts (recommended).",
     isActive: true,
+    weeklyPrice: 60,
     premiumMultiplier: 1.0,
     payoutMultiplier: 1.0,
     coverageDetails: SILVER_TRIGGERS
@@ -99,6 +101,7 @@ const policyPlans = {
     label: "Diamond",
     description: "Maximum protection — lower thresholds, higher payouts.",
     isActive: true,
+    weeklyPrice: 90,
     premiumMultiplier: 1.5,
     payoutMultiplier: 1.5,
     coverageDetails: {

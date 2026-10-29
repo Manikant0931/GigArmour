@@ -401,6 +401,22 @@ const Landing = () => {
                       >
                         {plan.label}
                       </h3>
+                      {plan.weeklyPrice != null && (
+                        <p
+                          className={`font-display tabular-nums mt-2 text-3xl font-bold ${
+                            style.featured ? "text-white" : "text-zinc-950 dark:text-white"
+                          }`}
+                        >
+                          ₹{plan.weeklyPrice}
+                          <span
+                            className={`ml-1 text-xs font-normal ${
+                              style.featured ? "text-zinc-300" : "text-zinc-500 dark:text-zinc-400"
+                            }`}
+                          >
+                            /week
+                          </span>
+                        </p>
+                      )}
                       <p
                         className={`mt-2 text-sm leading-relaxed ${
                           style.featured ? "text-zinc-300" : "text-zinc-600 dark:text-zinc-300"

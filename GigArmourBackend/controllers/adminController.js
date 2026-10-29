@@ -117,7 +117,12 @@ const adminController = {
             { lastActiveAt: { $gte: sevenDaysAgo } }
           ]
         }),
-        Policy.countDocuments({ status: "active", weekEndDate: { $gt: now } }),
+        Policy.countDocuments({
+          status: "active",
+          paymentStatus: "paid",
+          razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+          weekEndDate: { $gt: now }
+        }),
         Policy.countDocuments({}),
         Policy.countDocuments({ razorpayPaymentId: { $ne: null, $exists: true } }),
         Policy.aggregate([
@@ -129,7 +134,12 @@ const adminController = {
             }
           }
         ]),
-        Policy.distinct("userId", { status: "active", weekEndDate: { $gt: now } }),
+        Policy.distinct("userId", {
+          status: "active",
+          paymentStatus: "paid",
+          razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+          weekEndDate: { $gt: now }
+        }),
         Claim.aggregate([
           {
             $group: {
@@ -216,6 +226,8 @@ const adminController = {
                       cond: {
                         $and: [
                           { $eq: ["$$p.status", "active"] },
+                          { $eq: ["$$p.paymentStatus", "paid"] },
+                          { $gt: [{ $strLenCP: { $ifNull: ["$$p.razorpayPaymentId", ""] } }, 0] },
                           { $gt: ["$$p.weekEndDate", now] }
                         ]
                       }
@@ -544,6 +556,8 @@ const adminController = {
                 cond: {
                   $and: [
                     { $eq: ["$$p.status", "active"] },
+                    { $eq: ["$$p.paymentStatus", "paid"] },
+                    { $gt: [{ $strLenCP: { $ifNull: ["$$p.razorpayPaymentId", ""] } }, 0] },
                     { $gt: ["$$p.weekEndDate", now] }
                   ]
                 }
@@ -855,7 +869,12 @@ const adminController = {
         andClauses.push({ plan });
       }
       if (status === "active") {
-        andClauses.push({ status: "active", weekEndDate: { $gt: now } });
+        andClauses.push({
+          status: "active",
+          paymentStatus: "paid",
+          razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+          weekEndDate: { $gt: now }
+        });
       } else if (status === "expired") {
         andClauses.push({ $or: [{ status: "expired" }, { weekEndDate: { $lte: now } }] });
       } else if (status === "cancelled") {
@@ -896,7 +915,14 @@ const adminController = {
               activePolicies: {
                 $sum: {
                   $cond: [
-                    { $and: [{ $eq: ["$status", "active"] }, { $gt: ["$weekEndDate", now] }] },
+                    {
+                      $and: [
+                        { $eq: ["$status", "active"] },
+                        { $eq: ["$paymentStatus", "paid"] },
+                        { $gt: [{ $strLenCP: { $ifNull: ["$razorpayPaymentId", ""] } }, 0] },
+                        { $gt: ["$weekEndDate", now] }
+                      ]
+                    },
                     1,
                     0
                   ]
@@ -915,7 +941,11 @@ const adminController = {
       return res.status(200).json({
         policies: policies.map((p) => ({
           ...p,
-          isCurrentlyActive: p.status === "active" && p.weekEndDate > now
+          isCurrentlyActive:
+            p.status === "active" &&
+            p.paymentStatus === "paid" &&
+            Boolean(p.razorpayPaymentId) &&
+            p.weekEndDate > now
         })),
         summary: summaryAgg[0] || {
           totalRevenue: 0,

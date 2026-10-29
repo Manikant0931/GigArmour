@@ -56,8 +56,6 @@ const PolicyPage = () => {
   const [defaultPlanKey, setDefaultPlanKey] = useState("silver");
   const [paymentGateway, setPaymentGateway] = useState(null);
   const [selectedPlanKey, setSelectedPlanKey] = useState("");
-  const [planQuotes, setPlanQuotes] = useState({});
-  const [estimating, setEstimating] = useState(false);
   const [locating, setLocating] = useState(false);
   const [coords, setCoords] = useState(null);
   const [accuracy, setAccuracy] = useState(null);
@@ -140,41 +138,6 @@ const PolicyPage = () => {
       setSelectedPlanKey(urlPlan);
     }
   }, [searchParams, plans]);
-
-  useEffect(() => {
-    if (!form.city || plans.length === 0) {
-      setPlanQuotes({});
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setEstimating(true);
-      try {
-        const entries = await Promise.all(
-          plans.map(async (p) => {
-            try {
-              const res = await api.post("/policies/estimate-premium", {
-                city: form.city,
-                plan: p.name
-              });
-              return [p.name, res.data?.weeklyPremium ?? null];
-            } catch {
-              return [p.name, null];
-            }
-          })
-        );
-        if (!cancelled) {
-          setPlanQuotes(Object.fromEntries(entries));
-        }
-      } finally {
-        if (!cancelled) setEstimating(false);
-      }
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [form.city, plans]);
 
   const handleDetectLocation = async () => {
     setLocating(true);
@@ -303,7 +266,7 @@ const PolicyPage = () => {
   };
 
   const selectedPlanObj = plans.find((p) => p.name === selectedPlanKey) || plans[0];
-  const selectedPremium = planQuotes[selectedPlanKey] ?? null;
+  const selectedPremium = selectedPlanObj?.weeklyPrice ?? null;
 
   const coverageRows = useMemo(() => {
     const details = activePolicy?.coverageDetails || selectedPlanObj?.coverageDetails;
@@ -338,25 +301,10 @@ const PolicyPage = () => {
               Weekly coverage powered by live Razorpay checkout and Tomorrow.io triggers.
             </p>
           </div>
-          {paymentGateway && (
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
-                paymentGateway.configured
-                  ? "border-orange-200 bg-orange-50 text-[#c2410c] dark:border-orange-500/30 dark:bg-[#ea580c]/15 dark:text-[#fb923c]"
-                  : "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
-              }`}
-            >
-              {paymentGateway.configured ? (
-                <>
-                  <CreditCard className="h-3.5 w-3.5" />
-                  Razorpay {paymentGateway.mode === "live" ? "Live Mode" : "Test Mode"} Ready
-                </>
-              ) : (
-                <>
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  Razorpay Not Configured
-                </>
-              )}
+          {paymentGateway && !paymentGateway.configured && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Payment Gateway Unavailable
             </span>
           )}
         </div>
@@ -476,7 +424,7 @@ const PolicyPage = () => {
                   <div className="grid gap-3.5 md:grid-cols-3">
                     {plans.map((plan) => {
                       const isCurrent = activePolicy.plan === plan.name;
-                      const estPrice = planQuotes[plan.name];
+                      const estPrice = plan.weeklyPrice ?? null;
                       return (
                         <div
                           key={plan.name}
@@ -531,7 +479,7 @@ const PolicyPage = () => {
                 <div className="grid gap-3.5 md:grid-cols-3">
                   {plans.map((plan) => {
                     const selected = selectedPlanKey === plan.name;
-                    const price = planQuotes[plan.name];
+                    const price = plan.weeklyPrice ?? null;
                     const isRecommended = plan.name === defaultPlanKey;
                     return (
                       <button
@@ -563,7 +511,7 @@ const PolicyPage = () => {
                           </div>
                         </div>
                         <p className="font-display tabular-nums mt-3 text-2xl font-bold">
-                          {estimating && price == null ? "..." : price != null ? `₹${price}` : "—"}
+                          {price != null ? `₹${price}` : "—"}
                           <span className={`ml-1 text-xs font-normal ${selected ? "text-zinc-300" : "text-zinc-500"}`}>
                             /week
                           </span>
@@ -683,11 +631,9 @@ const PolicyPage = () => {
                   <CreditCard className="h-4 w-4" />
                   {buying
                     ? "Opening Razorpay Checkout..."
-                    : estimating && selectedPremium == null
-                      ? "Calculating live quote..."
-                      : selectedPremium != null
-                        ? `Pay ₹${selectedPremium} with Razorpay (${selectedPlanObj?.label || ""})`
-                        : `Buy ${selectedPlanObj?.label || "Plan"} with Razorpay`}
+                    : selectedPremium != null
+                      ? `Pay ₹${selectedPremium} with Razorpay (${selectedPlanObj?.label || ""})`
+                      : `Buy ${selectedPlanObj?.label || "Plan"} with Razorpay`}
                   {!buying && <ArrowRight className="h-4 w-4" />}
                 </button>
               </section>

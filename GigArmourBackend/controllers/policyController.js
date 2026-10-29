@@ -30,6 +30,14 @@ const getRazorpayClient = () => {
   return razorpayClient;
 };
 
+const verifiedActivePolicyQuery = (today, userId) => ({
+  ...(userId ? { userId } : {}),
+  status: "active",
+  paymentStatus: "paid",
+  razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+  weekEndDate: { $gt: today }
+});
+
 const policyController = {
   getMeta: async (req, res) => {
     try {
@@ -131,11 +139,7 @@ const policyController = {
       }
 
       const today = new Date();
-      const existingActive = await Policy.findOne({
-        userId: user._id,
-        status: "active",
-        weekEndDate: { $gt: today }
-      });
+      const existingActive = await Policy.findOne(verifiedActivePolicyQuery(today, user._id));
 
       if (existingActive) {
         return res.status(400).json({
@@ -344,7 +348,11 @@ const policyController = {
 
       const enrichedPolicies = policies.map((p) => {
         const obj = p.toObject();
-        obj.isActive = obj.status === "active" && obj.weekEndDate > today;
+        obj.isActive =
+          obj.status === "active" &&
+          obj.paymentStatus === "paid" &&
+          Boolean(obj.razorpayPaymentId) &&
+          obj.weekEndDate > today;
         return obj;
       });
 
@@ -360,11 +368,9 @@ const policyController = {
       const userId = req.user._id;
 
       const today = new Date();
-      const policy = await Policy.findOne({
-        userId,
-        status: "active",
-        weekEndDate: { $gt: today }
-      }).sort({ weekEndDate: -1 });
+      const policy = await Policy.findOne(verifiedActivePolicyQuery(today, userId)).sort({
+        weekEndDate: -1
+      });
 
       console.log(
         `[PolicyController] getActivePolicy for user ${userId}: ${
@@ -386,10 +392,7 @@ const policyController = {
       }
 
       const today = new Date();
-      const count = await Policy.countDocuments({
-        status: "active",
-        weekEndDate: { $gt: today }
-      });
+      const count = await Policy.countDocuments(verifiedActivePolicyQuery(today));
 
       return res.status(200).json({ count });
     } catch (error) {
@@ -400,33 +403,28 @@ const policyController = {
   estimatePremium: async (req, res) => {
     try {
       const { city, plan: planKey } = req.body;
+      const targetPlanKey = String(planKey || getDefaultPlanKey()).toLowerCase();
+      const planDoc = await PolicyPlan.findOne({ name: targetPlanKey, isActive: true }).lean();
+      const canonicalPlan = planDoc || premiumEngine.getPlanByKey(targetPlanKey);
 
-      if (!city) {
-        return res.status(400).json({ message: "City is required" });
+      if (!canonicalPlan) {
+        return res.status(400).json({ message: "Invalid plan selection" });
       }
 
-      const cityRiskFactor = premiumEngine.getCityRiskFactor(city);
+      const resolvedCity = city || null;
+      const cityRiskFactor = resolvedCity ? premiumEngine.getCityRiskFactor(resolvedCity) : 0.5;
       const riskScore = Math.round(cityRiskFactor * 100);
       const riskTier = premiumEngine.getRiskTierFromScore(riskScore);
-      const baseWeeklyPremium = premiumEngine.getBaseWeeklyPremium(riskTier);
-
-      const plan = planKey ? premiumEngine.getPlanByKey(String(planKey).toLowerCase()) : null;
-      const planMultiplier = plan ? plan.premiumMultiplier : 1.0;
-
-      const estimatedPremium = Math.round(baseWeeklyPremium * cityRiskFactor * planMultiplier);
-
-      console.log(
-        `[PolicyController] Estimated premium for ${city}: riskScore=${riskScore}, tier=${riskTier}, baseWeekly=₹${baseWeeklyPremium}, plan=${planKey || "none"}, final=₹${estimatedPremium}`
-      );
+      const weeklyPremium = Math.max(1, Math.round(canonicalPlan.weeklyPrice));
 
       return res.status(200).json({
-        city,
+        city: resolvedCity,
         riskScore,
         riskTier,
-        baseWeeklyPremium,
-        plan: planKey || null,
-        planMultiplier,
-        weeklyPremium: estimatedPremium
+        baseWeeklyPremium: weeklyPremium,
+        plan: canonicalPlan.name,
+        planMultiplier: canonicalPlan.premiumMultiplier,
+        weeklyPremium
       });
     } catch (error) {
       console.error("Error estimating premium:", error);

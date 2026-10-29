@@ -13,6 +13,7 @@ const seedPolicyPlans = async () => {
           $set: {
             label: plan.label,
             description: plan.description,
+            weeklyPrice: plan.weeklyPrice,
             premiumMultiplier: plan.premiumMultiplier,
             payoutMultiplier: plan.payoutMultiplier,
             coverageDetails: plan.coverageDetails,

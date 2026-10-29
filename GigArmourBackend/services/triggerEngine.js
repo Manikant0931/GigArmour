@@ -34,6 +34,8 @@ const evaluateTriggers = async (userId, weatherSnapshot) => {
   const activePolicy = await Policy.findOne({
     userId: user._id,
     status: "active",
+    paymentStatus: "paid",
+    razorpayPaymentId: { $exists: true, $nin: [null, ""] },
     weekEndDate: { $gt: today }
   });
 

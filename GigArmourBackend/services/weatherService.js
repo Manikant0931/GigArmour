@@ -50,6 +50,8 @@ const simulateWeatherEvent = async (city, condition, value) => {
 
   const policies = await Policy.find({
     status: "active",
+    paymentStatus: "paid",
+    razorpayPaymentId: { $exists: true, $nin: [null, ""] },
     weekEndDate: { $gt: today }
   }).populate("userId");
 

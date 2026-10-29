@@ -4,7 +4,6 @@ import toast from "react-hot-toast";
 import {
   ArrowRight,
   CloudRain,
-  CreditCard,
   Droplets,
   Eye,
   MapPin,
@@ -61,8 +60,6 @@ const Dashboard = () => {
   const [riskProfile, setRiskProfile] = useState(null);
   const [availablePlans, setAvailablePlans] = useState([]);
   const [defaultPlanKey, setDefaultPlanKey] = useState("silver");
-  const [planQuotes, setPlanQuotes] = useState({});
-  const [paymentGateway, setPaymentGateway] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isChecking, setIsChecking] = useState(false);
   const [weatherSnapshot, setWeatherSnapshot] = useState(null);
@@ -94,26 +91,6 @@ const Dashboard = () => {
         const plans = meta.plans || [];
         setAvailablePlans(plans);
         setDefaultPlanKey(meta.defaultPlan || plans?.[0]?.name || "silver");
-        setPaymentGateway(meta.paymentGateway || null);
-
-        if (meUser?.city && plans.length > 0) {
-          const quoteEntries = await Promise.all(
-            plans.map(async (p) => {
-              try {
-                const res = await api.post("/policies/estimate-premium", {
-                  city: meUser.city,
-                  plan: p.name
-                });
-                return [p.name, res.data?.weeklyPremium ?? null];
-              } catch {
-                return [p.name, null];
-              }
-            })
-          );
-          if (isMounted) {
-            setPlanQuotes(Object.fromEntries(quoteEntries));
-          }
-        }
       } catch (error) {
         console.error("Dashboard fetch error:", error);
       } finally {
@@ -301,15 +278,9 @@ const Dashboard = () => {
                         Buy a Weekly Plan
                       </h2>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Pick a tier below to proceed to secure Razorpay checkout.
+                        Pick a tier below to proceed to secure payment.
                       </p>
                     </div>
-                    {paymentGateway?.configured && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-[11px] font-semibold text-[#c2410c] dark:border-orange-500/30 dark:bg-[#ea580c]/15 dark:text-[#fb923c]">
-                        <CreditCard className="h-3 w-3" />
-                        Razorpay {paymentGateway.mode === "live" ? "Live" : "Test"} Checkout
-                      </span>
-                    )}
                   </div>
 
                   <div className="grid gap-3.5 md:grid-cols-3">
@@ -319,7 +290,7 @@ const Dashboard = () => {
                         ))
                       : availablePlans.map((plan) => {
                           const isRecommended = plan.name === defaultPlanKey;
-                          const price = planQuotes[plan.name];
+                          const price = plan.weeklyPrice ?? null;
                           const payouts = Object.values(plan.coverageDetails || {}).map(
                             (d) => d?.payout || 0
                           );
@@ -415,7 +386,11 @@ const Dashboard = () => {
                   <div className="mt-2 h-8 w-28 animate-pulse rounded-full bg-white/10" />
                 ) : (
                   <p className="font-display tabular-nums mt-1.5 text-3xl font-bold text-white">
-                    ₹{activePolicy?.premium ?? planQuotes[defaultPlanKey] ?? weeklyPremium ?? "--"}
+                    ₹
+                    {activePolicy?.premium ??
+                      availablePlans.find((p) => p.name === defaultPlanKey)?.weeklyPrice ??
+                      weeklyPremium ??
+                      "--"}
                     <span className="ml-1 text-sm font-normal text-zinc-400">/week</span>
                   </p>
                 )}

@@ -198,6 +198,8 @@ if (!process.env.VERCEL) {
       const today = new Date();
       const userIds = await Policy.find({
         status: "active",
+        paymentStatus: "paid",
+        razorpayPaymentId: { $exists: true, $nin: [null, ""] },
         weekEndDate: { $gt: today }
       }).distinct("userId");
 

@@ -94,54 +94,22 @@ const calculatePremiumQuote = async (riskProfile, planKey) => {
     throw new Error(`Invalid plan key: ${planKey}`);
   }
 
-  const baseWeeklyPremium = getBaseWeeklyPremium(riskProfile.riskTier);
+  const planDoc = await PolicyPlan.findOne({ name: planKey, isActive: true }).lean();
+  const baseWeeklyPremium = planDoc?.weeklyPrice ?? plan.weeklyPrice ?? 60;
   const cityRiskFactor = riskProfile.locationRiskFactor ?? getCityRiskFactor(riskProfile.city);
-  const planMultiplier = plan.premiumMultiplier;
+  const planMultiplier = planDoc?.premiumMultiplier ?? plan.premiumMultiplier;
 
-  // Weather adjustment factor: gracefully defaults to 1.0 if weather API fails
-  let weatherAdjustmentFactor = 1.0;
-  try {
-    const locationParam =
-      riskProfile.city
-        ? `${riskProfile.city} India`
-        : null;
-    if (locationParam) {
-      const weatherValues = await fetchRealtimeMetrics(locationParam);
-      const rainIntensity = weatherValues.rainIntensity || 0;
-      const pm25 = weatherValues.particulateMatter25 || 0;
-      const finalAQI = estimateAqiFromPm25(pm25);
-
-      const weatherRisk = Math.min((rainIntensity * 3) / 100, 1) * 0.25;
-      const aqiRisk = Math.min(finalAQI / 500, 1) * 0.25;
-      weatherAdjustmentFactor = 1 + weatherRisk + aqiRisk;
-      weatherAdjustmentFactor = Math.min(Math.max(weatherAdjustmentFactor, 1.0), 1.5);
-    }
-  } catch (error) {
-    console.error("[PremiumEngine] Weather adjustment failed, defaulting to 1.0:", error.message);
-    weatherAdjustmentFactor = 1.0;
-  }
-
-  // Activity adjustment factor based on daily deliveries & work hours
-  // More deliveries / longer hours = slightly higher risk (more exposure)
-  let activityAdjustmentFactor = 1.0;
-  const deliveries = riskProfile.averageDailyDeliveries ?? 0;
-  const workHours = riskProfile.workHoursPerDay ?? 0;
-  if (deliveries > 12 || workHours > 10) {
-    activityAdjustmentFactor = 1.1;
-  } else if (deliveries > 8 || workHours > 8) {
-    activityAdjustmentFactor = 1.05;
-  }
-
-  const finalWeeklyPremium = Math.round(
-    baseWeeklyPremium * cityRiskFactor * planMultiplier * weatherAdjustmentFactor * activityAdjustmentFactor
-  );
+  const finalWeeklyPremium = Math.max(1, Math.round(baseWeeklyPremium));
+  const weatherAdjustmentFactor = 1.0;
+  const activityAdjustmentFactor = 1.0;
 
   const coverageDetails = {};
   let maxSingleEventPayout = 0;
   let maxWeeklyPayout = 0;
 
-  for (const [triggerKey, trigger] of Object.entries(plan.coverageDetails)) {
-    const payout = applyMultiplier(trigger.payout, plan.payoutMultiplier);
+  const sourceCoverage = planDoc?.coverageDetails || plan.coverageDetails;
+  for (const [triggerKey, trigger] of Object.entries(sourceCoverage)) {
+    const payout = Math.round(trigger.payout);
     coverageDetails[triggerKey] = {
       threshold: trigger.threshold,
       unit: trigger.unit,
