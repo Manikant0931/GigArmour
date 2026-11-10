@@ -98,7 +98,7 @@ const Landing = () => {
         <section className="grid items-center gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-14">
           <div>
             <div className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-              Live Tomorrow.io triggers · UPI payouts
+              Live Tomorrow.io triggers · Manual admin payouts
             </div>
 
             <h1 className="mt-5 text-4xl font-bold leading-[1.1] tracking-tight text-zinc-950 dark:text-white sm:text-5xl">
@@ -285,7 +285,7 @@ const Landing = () => {
               {
                 step: "03",
                 title: "Get paid",
-                desc: "Verified claims pay directly to your UPI or bank."
+                desc: "Verified claims are paid manually by admin to your UPI or bank."
               }
             ].map((item) => (
               <div
@@ -451,7 +451,7 @@ const Landing = () => {
                               style.featured ? "text-[#fb923c]" : "text-[#c2410c] dark:text-[#fb923c]"
                             }`}
                           />
-                          Transparent UPI payout trail
+                          Manual UPI or bank payout trail
                         </li>
                       </ul>
                       {isAdmin ? (

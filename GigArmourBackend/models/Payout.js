@@ -19,6 +19,7 @@ const payoutSchema = new mongoose.Schema(
       enum: [
         "full",
         "admin_approved",
+        "manual_admin",
         "manual_retry"
       ],
       required: true
@@ -27,6 +28,9 @@ const payoutSchema = new mongoose.Schema(
     currency: { type: String, default: "INR" },
     mode: { type: String, enum: ["UPI", "IMPS", "NEFT"], default: "UPI" },
     destinationSummary: { type: String, default: null },
+    paidBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    paidByName: { type: String, default: null },
+    note: { type: String, default: "" },
     status: {
       type: String,
       enum: ["pending", "processed", "failed"],

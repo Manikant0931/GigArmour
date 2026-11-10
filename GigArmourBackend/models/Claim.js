@@ -48,10 +48,18 @@ const claimSchema = new mongoose.Schema(
       index: true
     },
 
-    // Payout disbursement status (separate from adjudication)
+    // Payout disbursement status (manual admin transfer)
     paymentStatus: {
       type: String,
-      enum: ["awaiting_approval", "awaiting_upi", "queued", "processing", "processed", "failed"],
+      enum: [
+        "awaiting_approval",
+        "awaiting_manual_payout",
+        "awaiting_upi",
+        "queued",
+        "processing",
+        "processed",
+        "failed"
+      ],
       default: "awaiting_approval",
       index: true
     },

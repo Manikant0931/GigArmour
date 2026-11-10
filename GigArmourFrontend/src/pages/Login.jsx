@@ -40,7 +40,7 @@ const Login = () => {
               "Instant claim tracking & transparent timelines",
               platforms.length > 0
                 ? `Supporting ${platforms.join(", ")}`
-                : "Direct Razorpay UPI payouts after approval"
+                : "Manual UPI or bank payouts after admin approval"
             ].map((item) => (
               <li key={item} className="flex items-center gap-2.5">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-[#fb923c]" />

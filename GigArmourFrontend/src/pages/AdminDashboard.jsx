@@ -52,7 +52,7 @@ import UserDetailDrawer from "../components/UserDetailDrawer";
 const PIE_COLORS = ["#ea580c", "#18181b", "#71717a", "#f97316", "#a1a1aa"];
 
 const statusLabels = {
-  approved: "Approved",
+  approved: "Approved · Pay Manually",
   pending_approval: "Awaiting Approval",
   under_review: "Under Review",
   rejected: "Rejected",
@@ -322,7 +322,7 @@ const AdminDashboard = () => {
       const res = await api.patch(`/claims/${claim._id}/approve-fund`, {
         decision: "approved",
         approvedAmount: claim.claimAmount,
-        adminNote: "Approved from operations queue"
+        adminNote: "Approved for manual payout from operations queue"
       });
       toast.success(res.data?.message || "Claim approved");
       await Promise.all([fetchClaims(), fetchOverview()]);
@@ -352,23 +352,6 @@ const AdminDashboard = () => {
       setActionLoading((prev) => {
         const next = new Set(prev);
         next.delete(claim._id);
-        return next;
-      });
-    }
-  };
-
-  const handleRetryPayout = async (payoutId, claimId) => {
-    setActionLoading((prev) => new Set([...prev, claimId]));
-    try {
-      await api.post(`/payout/retry/${payoutId}`);
-      toast.success("Payout retry initiated");
-      await Promise.all([fetchClaims(), fetchOverview()]);
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Retry failed");
-    } finally {
-      setActionLoading((prev) => {
-        const next = new Set(prev);
-        next.delete(claimId);
         return next;
       });
     }
@@ -483,7 +466,7 @@ const AdminDashboard = () => {
     { id: "analytics", label: "Analytics", icon: BarChart3 },
     { id: "users", label: "Riders & Users", icon: Users },
     { id: "logins", label: "Login Activity", icon: LogIn },
-    { id: "claims", label: "Claims Queue", icon: FileText, badge: s.pendingApprovalCount + s.underReviewCount || 0 },
+    { id: "claims", label: "Claims Queue", icon: FileText, badge: (s.pendingApprovalCount || 0) + (s.underReviewCount || 0) + (s.approvedCount || 0) },
     { id: "policies", label: "Policies & Payments", icon: CreditCard },
     { id: "audit", label: "Audit Log", icon: History },
     { id: "simulator", label: "Trigger Simulator", icon: Zap }
@@ -503,7 +486,7 @@ const AdminDashboard = () => {
               GigArmour Command Center
             </h1>
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
-              Complete rider analytics, user directory, login telemetry, Razorpay payments, and claims adjudication.
+              Complete rider analytics, user directory, login telemetry, plan payments, and manual claim payouts.
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -605,7 +588,7 @@ const AdminDashboard = () => {
                 <StatCard
                   label="Pending Approval"
                   value={s.pendingApprovalCount || 0}
-                  sub={`₹${s.pendingApprovalAmount || 0} queued · ${s.underReviewCount || 0} high-risk`}
+                  sub={`₹${s.pendingApprovalAmount || 0} queued · ${s.approvedCount || 0} awaiting manual pay`}
                   icon={CheckSquare}
                 />
                 <StatCard
@@ -1408,14 +1391,13 @@ const AdminDashboard = () => {
                                     </button>
                                   </>
                                 )}
-                                {claim.payouts?.some((p) => p.status === "failed") && (
+                                {claim.status === "approved" && (
                                   <button
                                     type="button"
-                                    onClick={() => handleRetryPayout(claim.payouts.find((p) => p.status === "failed")._id, claim._id)}
-                                    disabled={actionLoading.has(claim._id)}
-                                    className="btn-secondary px-2.5 py-1 text-xs"
+                                    onClick={() => setInspectClaimId(claim._id)}
+                                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
                                   >
-                                    Retry
+                                    Mark Paid
                                   </button>
                                 )}
                               </div>

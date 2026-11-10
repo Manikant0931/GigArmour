@@ -2,9 +2,12 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import {
   AlertTriangle,
+  Banknote,
+  Building2,
   CheckCircle2,
-  CreditCard,
+  Copy,
   ShieldAlert,
+  Smartphone,
   X,
   XCircle
 } from "lucide-react";
@@ -27,11 +30,33 @@ const formatLabel = (key) =>
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
+const hasCompleteBank = (bank) =>
+  Boolean(
+    bank?.accountHolderName &&
+      bank?.bankName &&
+      bank?.accountNumber &&
+      bank?.ifscCode
+  );
+
+const copyText = async (value, label) => {
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(String(value));
+    toast.success(`${label} copied`);
+  } catch {
+    toast.error(`Unable to copy ${label}`);
+  }
+};
+
 const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
   const [claim, setClaim] = useState(null);
   const [loading, setLoading] = useState(true);
   const [approvedAmount, setApprovedAmount] = useState("");
   const [adminNote, setAdminNote] = useState("");
+  const [paidAmount, setPaidAmount] = useState("");
+  const [payoutMode, setPayoutMode] = useState("UPI");
+  const [utr, setUtr] = useState("");
+  const [payoutNote, setPayoutNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -43,7 +68,19 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
         const data = res.data?.claim || res.data;
         if (!active) return;
         setClaim(data);
+        const targetAmt = data?.fundApproval?.approvedAmount || data?.claimAmount || "";
         setApprovedAmount(String(data?.claimAmount || ""));
+        setPaidAmount(String(targetAmt));
+
+        const rider = data?.userId;
+        const bankReady = hasCompleteBank(rider?.bankDetails);
+        if (rider?.preferredPayoutMethod === "bank" && bankReady) {
+          setPayoutMode("IMPS");
+        } else if (rider?.upiId) {
+          setPayoutMode("UPI");
+        } else if (bankReady) {
+          setPayoutMode("IMPS");
+        }
       } catch (err) {
         toast.error(err.response?.data?.message || "Failed to load claim details");
       } finally {
@@ -58,6 +95,8 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
 
   const canAdjudicate =
     claim && ["pending_approval", "under_review"].includes(claim.status);
+
+  const canMarkPaid = claim && claim.status === "approved";
 
   const handleDecision = async (decision) => {
     if (!adminNote.trim()) {
@@ -76,8 +115,21 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
       }
       const res = await api.patch(`/claims/${claimId}/approve-fund`, payload);
       toast.success(res.data?.message || `Claim ${decision}`);
-      onActionComplete?.();
-      onClose();
+      if (decision === "approved") {
+        const updated = res.data?.claim;
+        if (updated) {
+          setClaim((prev) => ({
+            ...prev,
+            ...updated,
+            userId: prev?.userId
+          }));
+          setPaidAmount(String(updated.fundApproval?.approvedAmount || approvedAmount));
+        }
+        onActionComplete?.();
+      } else {
+        onActionComplete?.();
+        onClose();
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || "Decision failed");
     } finally {
@@ -85,21 +137,39 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
     }
   };
 
-  const handleProcessPayout = async () => {
+  const handleMarkPaid = async (e) => {
+    e.preventDefault();
+    const cleanUtr = utr.trim();
+    if (cleanUtr.length < 4) {
+      toast.error("Enter the UTR / transaction reference (at least 4 characters)");
+      return;
+    }
     setSubmitting(true);
     try {
-      await api.post(`/payout/process/${claimId}`);
-      toast.success("Payout processing initiated");
+      const res = await api.post(`/payout/mark-paid/${claimId}`, {
+        amount: Number(paidAmount),
+        mode: payoutMode,
+        utr: cleanUtr,
+        note: payoutNote.trim()
+      });
+      toast.success(res.data?.message || "Claim marked as Paid");
       onActionComplete?.();
       onClose();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Payout processing failed");
+      toast.error(err.response?.data?.message || "Unable to record manual payout");
     } finally {
       setSubmitting(false);
     }
   };
 
   const fraudLayers = claim?.fraudDetails?.layers || claim?.fraudLayers || null;
+  const rider = claim?.userId && typeof claim.userId === "object" ? claim.userId : null;
+  const bankReady = hasCompleteBank(rider?.bankDetails);
+  const approvedCap = Math.min(
+    Number(claim?.fundApproval?.approvedAmount || claim?.claimAmount || 0),
+    Number(claim?.claimAmount || 0)
+  );
+  const latestPayout = claim?.payouts?.[0] || null;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
@@ -115,7 +185,7 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
               CLAIM #{claimId?.slice(-8)}
             </p>
             <h2 className="text-lg font-bold text-zinc-950 dark:text-white">
-              Claim Inspection &amp; Fraud Review
+              Claim Review &amp; Manual Payout
             </h2>
           </div>
           <button
@@ -172,6 +242,91 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                     {formatLabel(claim.status)}
                   </p>
                 </div>
+              </div>
+
+              {/* Rider Payout Destination for Manual Transfer */}
+              <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    Rider Payout Destination (Manual Transfer)
+                  </h3>
+                  {rider?.preferredPayoutMethod && (
+                    <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                      Prefers {rider.preferredPayoutMethod}
+                    </span>
+                  )}
+                </div>
+
+                {!rider ? (
+                  <p className="text-xs text-zinc-500">Rider details unavailable.</p>
+                ) : !rider.upiId && !bankReady ? (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      Rider has not saved a UPI ID or bank account yet. Contact{" "}
+                      <strong>{rider.phone || rider.email || rider.name}</strong> before transferring manually.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 text-xs">
+                    {rider.upiId && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-zinc-50 px-3 py-2.5 dark:bg-[#0b0c0e]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#c2410c] dark:text-[#fb923c]" />
+                          <div className="min-w-0">
+                            <p className="text-[10px] uppercase tracking-wider text-zinc-500">UPI ID</p>
+                            <p className="truncate font-mono font-semibold text-zinc-950 dark:text-white">
+                              {rider.upiId}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyText(rider.upiId, "UPI ID")}
+                          className="btn-secondary shrink-0 px-2.5 py-1 text-[11px]"
+                        >
+                          <Copy className="h-3 w-3" />
+                          Copy
+                        </button>
+                      </div>
+                    )}
+
+                    {bankReady && (
+                      <div className="rounded-lg bg-zinc-50 p-3 space-y-1.5 dark:bg-[#0b0c0e]">
+                        <div className="flex items-center gap-2 text-zinc-900 dark:text-white font-semibold">
+                          <Building2 className="h-3.5 w-3.5 text-[#c2410c] dark:text-[#fb923c]" />
+                          {rider.bankDetails.bankName} — {rider.bankDetails.accountHolderName}
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                            A/C: <strong>{rider.bankDetails.accountNumber}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyText(rider.bankDetails.accountNumber, "Account number")}
+                            className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                          >
+                            <Copy className="h-2.5 w-2.5" />
+                            Copy A/C
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                            IFSC: <strong>{rider.bankDetails.ifscCode}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyText(rider.bankDetails.ifscCode, "IFSC code")}
+                            className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                          >
+                            <Copy className="h-2.5 w-2.5" />
+                            Copy IFSC
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Weather Evidence */}
@@ -246,10 +401,10 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 </div>
               )}
 
-              {/* Fund Approval & Payout Info */}
+              {/* Fund Approval & Manual Payout Status */}
               <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  Fund Approval &amp; Payout Status
+                  Approval &amp; Manual Payout Status
                 </h3>
                 <div className="mt-3 space-y-1.5 text-sm text-zinc-700 dark:text-zinc-300">
                   <p>
@@ -280,23 +435,104 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                       </strong>
                     </p>
                   )}
-                  {claim.utr && (
-                    <p className="font-mono text-xs">UTR: {claim.utr}</p>
+                  {claim.status === "paid" && (
+                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+                      <p className="font-semibold">
+                        Paid manually · ₹{claim.payoutBreakdown?.paidAmount || claim.fundApproval?.approvedAmount || claim.claimAmount}
+                        {latestPayout?.mode ? ` via ${latestPayout.mode}` : ""}
+                      </p>
+                      {claim.utr && <p className="mt-1 font-mono">UTR / Ref: {claim.utr}</p>}
+                      {latestPayout?.paidByName && (
+                        <p className="mt-0.5">Recorded by: {latestPayout.paidByName}</p>
+                      )}
+                      {claim.payoutSentAt && (
+                        <p className="mt-0.5">Paid at: {formatDateTime(claim.payoutSentAt)}</p>
+                      )}
+                    </div>
                   )}
                 </div>
-
-                {claim.status === "approved" && claim.paymentStatus !== "processed" && (
-                  <button
-                    type="button"
-                    onClick={handleProcessPayout}
-                    disabled={submitting}
-                    className="btn-primary mt-4 w-full py-2 text-xs"
-                  >
-                    <CreditCard className="h-4 w-4" />
-                    Dispatch Payout Now
-                  </button>
-                )}
               </div>
+
+              {/* Manual Payout Recording Form (only after Admin Approval) */}
+              {canMarkPaid && (
+                <form
+                  onSubmit={handleMarkPaid}
+                  className="rounded-xl border border-orange-200 bg-orange-50/70 p-4 space-y-3 dark:border-orange-500/30 dark:bg-[#ea580c]/10"
+                >
+                  <div className="flex items-center gap-2">
+                    <Banknote className="h-4 w-4 text-[#c2410c] dark:text-[#fb923c]" />
+                    <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                      Record Manual Payment &amp; Mark Paid
+                    </h3>
+                  </div>
+                  <p className="text-xs text-zinc-700 dark:text-zinc-300">
+                    No automatic transfer runs. Send the money from your UPI/bank app to the rider details above, then record the UTR below to mark this claim as Paid.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        Amount Paid (₹1 – ₹{approvedCap})
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={approvedCap}
+                        value={paidAmount}
+                        onChange={(e) => setPaidAmount(e.target.value)}
+                        className="input-premium tabular-nums py-2"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        Transfer Mode
+                      </label>
+                      <select
+                        value={payoutMode}
+                        onChange={(e) => setPayoutMode(e.target.value)}
+                        className="input-premium py-2"
+                      >
+                        <option value="UPI">UPI</option>
+                        <option value="IMPS">IMPS</option>
+                        <option value="NEFT">NEFT</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                      UTR / Transaction Reference (required)
+                    </label>
+                    <input
+                      type="text"
+                      value={utr}
+                      onChange={(e) => setUtr(e.target.value)}
+                      placeholder="e.g. 436512345678 / UPI Ref ID"
+                      className="input-premium font-mono py-2"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                      Payment Note (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={payoutNote}
+                      onChange={(e) => setPayoutNote(e.target.value)}
+                      placeholder="e.g. Sent via PhonePe / HDFC netbanking"
+                      className="input-premium py-2"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn-emerald w-full py-2.5 text-xs"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    {submitting ? "Recording payment..." : "Confirm Manual Payment & Mark Paid"}
+                  </button>
+                </form>
+              )}
 
               {/* Status History */}
               {claim.statusHistory?.length > 0 && (
@@ -330,6 +566,9 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                   <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
                     Adjudicate Claim
                   </h3>
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    Approving queues this claim for manual payment — no money is transferred automatically.
+                  </p>
                   <div className="mt-3 space-y-3">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
@@ -364,7 +603,7 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                         className="btn-emerald flex-1 py-2.5 text-xs"
                       >
                         <CheckCircle2 className="h-4 w-4" />
-                        Approve &amp; Release
+                        Approve for Manual Pay
                       </button>
                       <button
                         type="button"

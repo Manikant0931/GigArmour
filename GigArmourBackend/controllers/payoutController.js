@@ -1,6 +1,5 @@
 const mongoose = require("mongoose");
 const payoutService = require("../services/payoutService");
-const Payout = require("../models/Payout");
 const Claim = require("../models/Claim");
 const User = require("../models/User");
 const { logAdminAction } = require("../services/auditLogService");
@@ -21,6 +20,7 @@ const maskAccountNumber = (acct) => {
 };
 
 const payoutController = {
+  /* -------- Rider: save UPI / bank details for manual admin transfer -------- */
   updateUpiDetails: async (req, res) => {
     try {
       const rawUpi = typeof req.body?.upiId === "string" ? req.body.upiId.trim() : "";
@@ -90,33 +90,26 @@ const payoutController = {
       req.user.preferredPayoutMethod = preferredPayoutMethod;
       await req.user.save();
 
-      const approvedAwaitingClaims = await Claim.find({
+      // Update any previously approved claims flagged as awaiting_upi so admin sees them ready to pay manually
+      const updateResult = await Claim.updateMany(
+        {
+          userId: req.user._id,
+          status: "approved",
+          paymentStatus: "awaiting_upi"
+        },
+        { $set: { paymentStatus: "awaiting_manual_payout" } }
+      );
+
+      const pendingManualCount = await Claim.countDocuments({
         userId: req.user._id,
-        status: "approved",
-        paymentStatus: "awaiting_upi",
-        "fundApproval.status": "approved",
-        "fundApproval.approvedAmount": { $gt: 0 }
+        status: "approved"
       });
-      const released = [];
-      for (const claim of approvedAwaitingClaims) {
-        try {
-          await payoutService.processClaimPayout(claim, {
-            amount: claim.fundApproval.approvedAmount,
-            tranche: "full",
-            initiatedBy: req.user._id
-          });
-          released.push(claim._id);
-        } catch (error) {
-          if (error.code !== "AWAITING_UPI") {
-            console.error("[PayoutController] Approved payout release failed:", error.message);
-          }
-        }
-      }
+
       return res.status(200).json({
         message:
           preferredPayoutMethod === "bank"
-            ? "Bank payout details saved"
-            : "UPI payout details saved",
+            ? "Bank payout details saved for manual admin transfer"
+            : "UPI payout details saved for manual admin transfer",
         upiId: updatedUpi,
         bankDetails: bankReady
           ? {
@@ -128,142 +121,88 @@ const payoutController = {
             }
           : null,
         preferredPayoutMethod,
-        releasedClaimIds: released
+        updatedClaimsCount: updateResult.modifiedCount || 0,
+        pendingManualCount
       });
     } catch (error) {
       console.error("[PayoutController] Save payout details error:", error.message);
       return res.status(500).json({ message: "Unable to save payout details" });
     }
   },
-  /* -------- Admin: manual payout process -------- */
-  processPayout: async (req, res) => {
+
+  /* -------- Admin: record a manual payout & mark claim as Paid -------- */
+  markClaimPaid: async (req, res) => {
     try {
       if (req.user.role !== "admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
 
       const { claimId } = req.params;
-
       if (!mongoose.Types.ObjectId.isValid(claimId)) {
         return res.status(400).json({ message: "Invalid claim ID" });
       }
 
-      const claim = await Claim.findById(claimId);
-      if (!claim) {
+      const { amount, mode, utr, note } = req.body || {};
+
+      const existingClaim = await Claim.findById(claimId).lean();
+      if (!existingClaim) {
         return res.status(404).json({ message: "Claim not found" });
       }
 
       const previousState = {
-        paymentStatus: claim.paymentStatus,
-        razorpayPayoutId: claim.razorpayPayoutId,
-        payoutSentAt: claim.payoutSentAt
+        status: existingClaim.status,
+        paymentStatus: existingClaim.paymentStatus,
+        utr: existingClaim.utr || null
       };
 
-      const payout = await payoutService.processClaimPayout(claimId);
-
-      await logAdminAction({
-        req,
-        action: "PAYOUT_MANUAL_PROCESS",
-        targetType: "payout",
-        targetId: claimId.toString(),
-        previousState,
-        newState: {
-          paymentStatus: claim.paymentStatus,
-          razorpayPayoutId: claim.razorpayPayoutId,
-          payoutSentAt: claim.payoutSentAt,
-          payoutId: payout?.id || null
-        },
-        note: `Manual payout processed for claim ${claimId}`,
-        metadata: { claimId, payoutResult: payout }
+      const { claim, payout, idempotent } = await payoutService.recordManualPayout(claimId, {
+        amount,
+        mode,
+        utr,
+        note,
+        adminUser: req.user
       });
 
-      return res.status(200).json({ payout });
-    } catch (error) {
-      return res.status(500).json({ message: "Payout processing failed" });
-    }
-  },
-
-  /* -------- Admin: retry a failed payout -------- */
-  retryPayout: async (req, res) => {
-    try {
-      if (req.user.role !== "admin") {
-        return res.status(403).json({ message: "Forbidden" });
-      }
-
-      const { payoutId } = req.params;
-
-      if (!mongoose.Types.ObjectId.isValid(payoutId)) {
-        return res.status(400).json({ message: "Invalid payout ID" });
-      }
-
-      const payout = await Payout.findById(payoutId);
-      if (!payout) {
-        return res.status(404).json({ message: "Payout record not found" });
-      }
-
-      if (payout.status !== "failed") {
-        return res.status(409).json({
-          message: `Cannot retry payout in '${payout.status}' status`,
-          code: "PAYOUT_NOT_FAILED"
+      if (!idempotent) {
+        await logAdminAction({
+          req,
+          action: "PAYOUT_MANUAL_PROCESS",
+          targetType: "payout",
+          targetId: claimId.toString(),
+          previousState,
+          newState: {
+            status: claim.status,
+            paymentStatus: claim.paymentStatus,
+            paidAmount: payout.amount,
+            mode: payout.mode,
+            utr: payout.utr,
+            destinationSummary: payout.destinationSummary
+          },
+          note: note || `Manual ${payout.mode} payout of ₹${payout.amount} recorded (UTR: ${payout.utr})`,
+          metadata: {
+            claimId,
+            payoutId: payout._id,
+            amount: payout.amount,
+            mode: payout.mode,
+            utr: payout.utr
+          }
         });
       }
 
-      const claim = await Claim.findById(payout.claimId);
-      if (!claim) {
-        return res.status(404).json({ message: "Associated claim not found" });
-      }
-
-      const previousState = {
-        payoutStatus: payout.status,
-        attemptCount: payout.attemptCount,
-        failureReason: payout.failureReason
-      };
-
-      // Increment attempt count and clear failure reason before retry
-      payout.attemptCount = (payout.attemptCount || 0) + 1;
-      payout.failureReason = undefined;
-      payout.status = "pending";
-      await payout.save();
-
-      const result = await payoutService.processClaimPayout(claim._id.toString());
-
-      const newState = {
-        payoutStatus: payout.status,
-        attemptCount: payout.attemptCount,
-        failureReason: payout.failureReason,
-        payoutResult: result
-      };
-
-      await logAdminAction({
-        req,
-        action: "PAYOUT_RETRY",
-        targetType: "payout",
-        targetId: payoutId.toString(),
-        previousState,
-        newState,
-        note: `Retry payout attempt ${payout.attemptCount} for claim ${claim._id}`,
-        metadata: { payoutId, claimId: claim._id.toString(), attemptCount: payout.attemptCount }
-      });
-
       return res.status(200).json({
-        message: `Payout retry attempt ${payout.attemptCount} initiated`,
-        payout: result
+        message: idempotent
+          ? "Manual payout already recorded for this reference"
+          : `Manual payout of ₹${payout.amount} recorded & claim marked as Paid`,
+        claim,
+        payout
       });
     } catch (error) {
-      // Mark the payout as failed if retry errors out
-      try {
-        if (mongoose.Types.ObjectId.isValid(req.params.payoutId)) {
-          await Payout.findByIdAndUpdate(req.params.payoutId, {
-            status: "failed",
-            failureReason: error.message,
-            attemptCount: (await Payout.findById(req.params.payoutId))?.attemptCount || 0
-          });
-        }
-      } catch {
-        // Ignore secondary errors
-      }
-      console.error("[PayoutController] Retry error:", error.message);
-      return res.status(500).json({ message: "Payout retry failed" });
+      const status = error.statusCode || 500;
+      console.error("[PayoutController] Manual payout error:", error.message);
+      return res.status(status).json({
+        message: status >= 500 ? "Unable to record manual payout" : error.message,
+        ...(error.code ? { code: error.code } : {})
+      });
     }
   },
 

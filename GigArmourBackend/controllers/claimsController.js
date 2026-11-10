@@ -5,7 +5,6 @@ const Claim = require("../models/Claim");
 const User = require("../models/User");
 const Payout = require("../models/Payout");
 const AdminAuditLog = require("../models/AdminAuditLog");
-const payoutService = require("../services/payoutService");
 const { logAdminAction } = require("../services/auditLogService");
 
 /* ------------------------------------------------------------------ */
@@ -62,7 +61,16 @@ const adminClaimsQuerySchema = z.object({
   city: z.string().trim().optional(),
   riskBand: z.enum(["all", "low", "medium", "high"]).default("all"),
   paymentStatus: z
-    .enum(["all", "awaiting_approval", "awaiting_upi", "queued", "processing", "processed", "failed"])
+    .enum([
+      "all",
+      "awaiting_approval",
+      "awaiting_manual_payout",
+      "awaiting_upi",
+      "queued",
+      "processing",
+      "processed",
+      "failed"
+    ])
     .default("all"),
   appealedOnly: z.enum(["true", "false"]).optional(),
   sortBy: z.enum(["newest", "oldest", "highest_fraud", "highest_amount"]).default("newest")
@@ -86,6 +94,16 @@ const sanitizeClaimForRider = (claim) => {
     payoutAmount: obj.payoutAmount || obj.claimAmount,
     status: obj.status,
     paymentStatus: obj.paymentStatus,
+    fundApproval: obj.fundApproval
+      ? {
+          status: obj.fundApproval.status,
+          approvedAmount: obj.fundApproval.approvedAmount,
+          reviewedAt: obj.fundApproval.reviewedAt,
+          adminNote: obj.fundApproval.adminNote
+        }
+      : undefined,
+    utr: obj.utr || null,
+    payoutSentAt: obj.payoutSentAt || null,
     payoutBreakdown: obj.payoutBreakdown,
     fraudFlags: obj.fraudFlags,
     statusHistory: obj.statusHistory,
@@ -207,14 +225,24 @@ const claimsController = {
 
       const isAdmin = req.user.role === "admin";
       const query = isAdmin ? { _id: claimId } : { _id: claimId, userId };
-      const claim = await Claim.findOne(query).lean();
+      let claimQuery = Claim.findOne(query);
+      if (isAdmin) {
+        claimQuery = claimQuery.populate(
+          "userId",
+          "name email phone city pincode platform upiId bankDetails preferredPayoutMethod"
+        );
+      }
+      const claim = await claimQuery.lean();
       if (!claim) {
         return res.status(404).json({ message: "Claim not found" });
       }
 
-      return res.status(200).json({
-        claim: isAdmin ? sanitizeClaimForAdmin(claim) : sanitizeClaimForRider(claim)
-      });
+      const payload = isAdmin ? sanitizeClaimForAdmin(claim) : sanitizeClaimForRider(claim);
+      if (isAdmin) {
+        payload.payouts = await Payout.find({ claimId: claim._id }).sort({ createdAt: -1 }).lean();
+      }
+
+      return res.status(200).json({ claim: payload });
     } catch (error) {
       console.error("[ClaimsController] Error fetching claim:", error.message);
       return res.status(500).json({ message: "Unable to fetch claim" });
@@ -453,7 +481,10 @@ const claimsController = {
 
       const [claims, totalCount] = await Promise.all([
         Claim.find(filters)
-          .populate("userId", "name email phone city pincode platform role createdAt")
+          .populate(
+            "userId",
+            "name email phone city pincode platform role upiId bankDetails preferredPayoutMethod createdAt"
+          )
           .populate("policyId", "plan premium riskTier")
           .sort(sortOption)
           .skip((page - 1) * limit)
@@ -571,16 +602,21 @@ const claimsController = {
           adminNote
         };
         claim.status = "approved";
-        claim.paymentStatus = "queued";
+        claim.paymentStatus = "awaiting_manual_payout";
         if (isAppealResolution) {
           claim.appeal.decision = "overturned";
           claim.appeal.reviewedBy = req.user._id;
           claim.appeal.reviewedAt = now;
           claim.appeal.adminNote = adminNote;
         }
-        appendStatusHistory(claim, "approved", "admin", req.user._id,
+        appendStatusHistory(
+          claim,
+          "approved",
+          "admin",
+          req.user._id,
           "Admin approved claim",
-          `Admin approved ₹${finalAmount} payout`);
+          `Approved ₹${finalAmount} — awaiting manual transfer by admin`
+        );
       } else {
         claim.fundApproval = {
           status: "rejected",
@@ -608,22 +644,6 @@ const claimsController = {
         );
       }
       await claim.save();
-      let payoutResult = null;
-      if (decision === "approved") {
-        try {
-          payoutResult = await payoutService.processClaimPayout(claim, {
-            amount: claim.fundApproval.approvedAmount,
-            tranche: "full",
-            initiatedBy: req.user._id
-          });
-        } catch (payoutError) {
-          payoutResult = {
-            error: true,
-            code: payoutError.code || null,
-            message: payoutError.message
-          };
-        }
-      }
       await logAdminAction({
         req,
         action: decision === "approved" ? "CLAIM_FUND_APPROVED" : "CLAIM_FUND_REJECTED",
@@ -640,15 +660,13 @@ const claimsController = {
           isAppealResolution,
           previousStatus,
           decision,
-          approvedAmount: claim.fundApproval.approvedAmount,
-          payoutResult
+          approvedAmount: claim.fundApproval.approvedAmount
         }
       });
       return res.status(200).json({
         message: decision === "approved"
-          ? "Claim approved and payout dispatch initiated"
+          ? "Claim approved. Transfer funds manually and click Mark as Paid with the UTR."
           : "Claim rejected",
-        payoutResult,
         claim: sanitizeClaimForAdmin(claim)
       });
     } catch (error) {
@@ -696,21 +714,16 @@ const claimsController = {
         adminNote
       };
       claim.status = "approved";
-      claim.paymentStatus = "queued";
-      appendStatusHistory(claim, "approved", "admin", req.user._id,
+      claim.paymentStatus = "awaiting_manual_payout";
+      appendStatusHistory(
+        claim,
+        "approved",
+        "admin",
+        req.user._id,
         "Bulk admin approved claim",
-        `Admin approved ₹${amount} payout`);
+        `Approved ₹${amount} — awaiting manual transfer by admin`
+      );
       await claim.save();
-      try {
-        await payoutService.processClaimPayout(claim, {
-          amount,
-          tranche: "full",
-          initiatedBy: req.user._id
-        });
-      } catch (error) {
-        failedItems.push({ claimId, reason: error.message });
-        continue;
-      }
       approvedCount++;
     }
     await logAdminAction({

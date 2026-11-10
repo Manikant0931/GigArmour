@@ -15,11 +15,8 @@ const claimsRoutes = require("./routes/claims");
 const weatherRoutes = require("./routes/weather");
 const payoutRoutes = require("./routes/payout");
 const adminRoutes = require("./routes/admin");
-const triggerEngine = require("./services/triggerEngine");
 const Policy = require("./models/Policy");
-const Payout = require("./models/Payout");
-const Claim = require("./models/Claim");
-const { verifyRazorpayWebhook } = require("./services/payoutService");
+const triggerEngine = require("./services/triggerEngine");
 
 const requiredEnv = ["MONGO_URI", "CLERK_SECRET_KEY", "CLERK_PUBLISHABLE_KEY"];
 const missingEnv = requiredEnv.filter((key) => !process.env[key]);
@@ -28,9 +25,6 @@ if (missingEnv.length) {
   if (!process.env.VERCEL) {
     process.exit(1);
   }
-}
-if (!process.env.RAZORPAY_ACCOUNT_NUMBER) {
-  console.warn("[Startup] RAZORPAY_ACCOUNT_NUMBER is optional for startup but required to release approved payouts");
 }
 
 const app = express();
@@ -79,41 +73,6 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.post("/api/payout/webhook", express.raw({ type: "application/json" }), async (req, res) => {
-  const signature = req.headers["x-razorpay-signature"];
-  if (!verifyRazorpayWebhook(req.body, signature)) {
-    return res.status(401).json({ message: "Invalid webhook signature" });
-  }
-  try {
-    const event = JSON.parse(req.body.toString("utf8"));
-    const payoutEntity = event.payload?.payout?.entity;
-    if (payoutEntity?.id) {
-      const payout = await Payout.findOne({ razorpayPayoutId: payoutEntity.id });
-      if (payout) {
-        const processed = payoutEntity.status === "processed";
-        payout.status = processed ? "processed" : ["failed", "reversed"].includes(payoutEntity.status) ? "failed" : "pending";
-        payout.utr = payoutEntity.utr || payout.utr;
-        payout.processedAt = processed ? new Date() : payout.processedAt;
-        payout.failureReason = processed ? undefined : payoutEntity.failure_reason || payout.failureReason;
-        await payout.save();
-
-        const claim = await Claim.findById(payout.claimId);
-        if (claim) {
-          claim.paymentStatus = payout.status === "processed" ? "processed" : payout.status;
-          claim.status = payout.status === "processed" ? "paid" : claim.status;
-          claim.utr = payoutEntity.utr || claim.utr;
-          if (payout.status === "processed") {
-            claim.payoutBreakdown.paidAmount = payout.amount;
-          }
-          await claim.save();
-        }
-      }
-    }
-    return res.status(200).json({ received: true });
-  } catch (error) {
-    return res.status(400).json({ message: "Invalid webhook payload" });
-  }
-});
 app.use(express.json({ limit: "3mb" }));
 
 // Ensure DB connection & seed migration once per serverless cold start

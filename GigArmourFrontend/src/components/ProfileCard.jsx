@@ -173,7 +173,7 @@ const ProfileCard = ({ profileUser, onProfileUpdated }) => {
                   </span>
                 </p>
                 <p className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
-                  IFSC: {profileUser.bankDetails.ifscCode} · IMPS
+                  IFSC: {profileUser.bankDetails.ifscCode} · Manual bank transfer
                 </p>
               </div>
             ) : activeMethod === "upi" ? (
@@ -182,7 +182,7 @@ const ProfileCard = ({ profileUser, onProfileUpdated }) => {
                   {profileUser.upiId}
                 </p>
                 <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                  Direct UPI payout enabled
+                  Saved for manual admin UPI payout
                 </p>
               </div>
             ) : (
@@ -574,8 +574,8 @@ const PayoutDetailsModal = ({ profileUser, onClose, onSaved }) => {
 
       const res = await api.put("/payout/details", payload);
       toast.success(
-        res.data?.releasedClaimIds?.length
-          ? `${res.data.message} — ${res.data.releasedClaimIds.length} approved payout(s) released!`
+        res.data?.pendingManualCount
+          ? `${res.data.message} — ${res.data.pendingManualCount} approved claim(s) ready for admin transfer.`
           : res.data?.message || "Payout details saved"
       );
       await onSaved({
@@ -600,7 +600,7 @@ const PayoutDetailsModal = ({ profileUser, onClose, onSaved }) => {
               Payout Account Details
             </h3>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
-              Used for direct approved payouts.
+              Admin will use these details to pay approved claims manually.
             </p>
           </div>
           <button

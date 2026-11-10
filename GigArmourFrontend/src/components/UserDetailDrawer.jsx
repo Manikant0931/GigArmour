@@ -5,6 +5,7 @@ import {
   Briefcase,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   ExternalLink,
   FileText,
@@ -256,11 +257,42 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
                         u.upiId
                           ? `UPI: ${u.upiId}`
                           : u.bankDetails
-                            ? `${u.bankDetails.bankName} ${u.bankDetails.accountNumberMasked}`
+                            ? `${u.bankDetails.bankName} (${u.bankDetails.accountNumber || u.bankDetails.accountNumberMasked})`
                             : "Not configured"
                       }
                       icon={CreditCard}
                     />
+                    {u.upiId && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(u.upiId);
+                            toast.success("UPI ID copied");
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                        >
+                          <Copy className="h-2.5 w-2.5" />
+                          Copy UPI
+                        </button>
+                      </div>
+                    )}
+                    {u.bankDetails?.accountNumber && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-500">Account No.</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(u.bankDetails.accountNumber);
+                            toast.success("Account number copied");
+                          }}
+                          className="inline-flex items-center gap-1 font-mono font-semibold text-[#c2410c] hover:underline dark:text-[#fb923c]"
+                        >
+                          {u.bankDetails.accountNumber}
+                          <Copy className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    )}
                     {u.bankDetails?.ifscCode && (
                       <InfoRow
                         label="IFSC"

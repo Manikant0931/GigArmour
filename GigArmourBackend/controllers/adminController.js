@@ -781,7 +781,15 @@ const adminController = {
       return res.status(200).json({
         user: {
           ...user,
-          bankDetails: sanitizeBank(user.bankDetails)
+          bankDetails: hasCompleteBank(user.bankDetails)
+            ? {
+                accountHolderName: user.bankDetails.accountHolderName,
+                bankName: user.bankDetails.bankName,
+                accountNumber: user.bankDetails.accountNumber,
+                accountNumberMasked: maskAccountNumber(user.bankDetails.accountNumber),
+                ifscCode: user.bankDetails.ifscCode
+              }
+            : null
         },
         riskProfile: riskProfile || null,
         summary: {

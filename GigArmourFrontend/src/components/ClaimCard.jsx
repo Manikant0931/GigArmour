@@ -23,7 +23,7 @@ const statusConfig = {
   pending_approval: { label: "Awaiting Admin Approval", color: "bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:ring-zinc-700", dot: "bg-zinc-500" },
   under_review: { label: "Under Review", color: "bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-500/15 dark:text-zinc-200 dark:ring-zinc-600", dot: "bg-zinc-500" },
   rejected: { label: "Rejected", color: "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/30", dot: "bg-rose-500" },
-  approved: { label: "Approved · Disbursing", color: "bg-orange-50 text-[#c2410c] ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-200", dot: "bg-[#ea580c]" }
+  approved: { label: "Approved · Awaiting Manual Payout", color: "bg-orange-50 text-[#c2410c] ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-500/30", dot: "bg-[#ea580c]" }
 };
 
 const formatLabel = (key) =>
@@ -119,14 +119,19 @@ const ClaimCard = ({ claim, onAppeal }) => {
         </div>
       )}
       {status === "approved" && (
-        <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs font-medium text-[#c2410c] dark:border-orange-200 dark:bg-[#ea580c]/10 dark:text-[#fb923c]">
-          ₹{claim?.fundApproval?.approvedAmount || claimAmount} approved · funds are disbursing.
+        <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs font-medium text-[#c2410c] dark:border-orange-500/30 dark:bg-[#ea580c]/10 dark:text-[#fb923c]">
+          ₹{claim?.fundApproval?.approvedAmount || claimAmount} approved — awaiting manual transfer by admin to your saved UPI or bank account.
         </div>
       )}
       {status === "paid" && (
-        <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs font-medium text-[#c2410c] dark:border-orange-200 dark:bg-[#ea580c]/10 dark:text-[#fb923c]">
-          <span className="font-semibold">Paid via UPI</span>
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+          <span className="font-semibold">Paid manually by admin</span>
           {claim?.utr ? <span className="ml-2 font-mono break-all">UTR: {claim.utr}</span> : null}
+          {claim?.payoutSentAt ? (
+            <span className="ml-2 text-[11px] opacity-80">
+              · {formatDate(claim.payoutSentAt)}
+            </span>
+          ) : null}
         </div>
       )}
       {status === "rejected" && claim?.fundApproval?.adminNote && (
@@ -135,8 +140,8 @@ const ClaimCard = ({ claim, onAppeal }) => {
         </div>
       )}
       {claim?.paymentStatus === "awaiting_upi" && status === "approved" && (
-        <div className="mt-3 rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-500/10 dark:text-zinc-200">
-          Awaiting UPI Setup — add your UPI ID to release approved funds.
+        <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          Add your UPI ID or bank account details in your profile so admin can pay you manually.
         </div>
       )}
 
