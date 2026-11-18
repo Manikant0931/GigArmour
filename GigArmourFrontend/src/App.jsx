@@ -1,9 +1,9 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 
 import { useAuth } from "./context/AuthContext";
 import { useTheme } from "./context/ThemeContext";
-import AdminDashboard from "./pages/AdminDashboard";
 import ClaimsPage from "./pages/ClaimsPage";
 import Dashboard from "./pages/Dashboard";
 import Landing from "./pages/Landing";
@@ -11,6 +11,8 @@ import Login from "./pages/Login";
 import Onboarding from "./pages/Onboarding";
 import PolicyPage from "./pages/PolicyPage";
 import Register from "./pages/Register";
+
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 
 const Loading = () => (
   <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-[#0b0c0e]">
@@ -112,7 +114,9 @@ const App = () => {
           path="/admin/*"
           element={
             <AdminRoute>
-              <AdminDashboard />
+              <Suspense fallback={<Loading />}>
+                <AdminDashboard />
+              </Suspense>
             </AdminRoute>
           }
         />

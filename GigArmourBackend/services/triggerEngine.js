@@ -21,7 +21,10 @@ const fetchRealtimeWeather = async (location) => {
   return response.data?.data?.values || {};
 };
 
-const evaluateTriggers = async (userId, weatherSnapshot) => {
+const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
+  const triggerSource = ["automated", "manual_check", "admin_simulator"].includes(options.triggerSource)
+    ? options.triggerSource
+    : "automated";
   const user = await User.findById(userId);
   if (!user) {
     console.warn(`[TriggerEngine] User ${userId} not found`);
@@ -55,6 +58,8 @@ const evaluateTriggers = async (userId, weatherSnapshot) => {
   }
 
   const rainIntensity = weatherSnapshot.rainIntensity || 0;
+  const dailyRainMm =
+    weatherSnapshot.dailyRainMm != null ? weatherSnapshot.dailyRainMm : rainIntensity * 24;
   const temperature = weatherSnapshot.temperature || 0;
   const visibility = weatherSnapshot.visibility || 0;
   const finalAQI = weatherSnapshot.finalAQI || 0;
@@ -81,7 +86,7 @@ const evaluateTriggers = async (userId, weatherSnapshot) => {
     },
     {
       type: "flood_risk",
-      value: rainIntensity * 3,
+      value: dailyRainMm,
       threshold: activePolicy.coverageDetails?.flood_risk?.threshold || 200,
       payout: activePolicy.coverageDetails?.flood_risk?.payout || 0
     },
@@ -144,6 +149,7 @@ const evaluateTriggers = async (userId, weatherSnapshot) => {
       userId: user._id,
       policyId: activePolicy._id,
       triggerType: entry.type,
+      triggerSource,
       triggerValue: entry.value,
       threshold: entry.threshold,
       claimAmount: entry.payout,
@@ -179,7 +185,7 @@ const evaluateTriggers = async (userId, weatherSnapshot) => {
   };
 };
 
-const checkTriggersForUser = async (userId, coords) => {
+const checkTriggersForUser = async (userId, coords, options = {}) => {
   const user = await User.findById(userId);
   if (!user) {
     return { triggered: false, claims: [], weatherSnapshot: null };
@@ -202,12 +208,16 @@ const checkTriggersForUser = async (userId, coords) => {
   const computedAQI = estimateAqiFromPm25(pm25);
   const finalAQI = aqiEPA ?? computedAQI;
 
-  const result = await evaluateTriggers(userId, {
-    rainIntensity,
-    temperature,
-    visibility,
-    finalAQI
-  });
+  const result = await evaluateTriggers(
+    userId,
+    {
+      rainIntensity,
+      temperature,
+      visibility,
+      finalAQI
+    },
+    options
+  );
 
   const summary = {
     city: user.city,

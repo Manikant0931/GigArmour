@@ -214,12 +214,13 @@ const payoutController = {
       }
 
       const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
-      const filter = search
+      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const filter = escapedSearch
         ? {
             $or: [
-              { name: { $regex: search, $options: "i" } },
-              { email: { $regex: search, $options: "i" } },
-              { city: { $regex: search, $options: "i" } }
+              { name: { $regex: escapedSearch, $options: "i" } },
+              { email: { $regex: escapedSearch, $options: "i" } },
+              { city: { $regex: escapedSearch, $options: "i" } }
             ]
           }
         : {};

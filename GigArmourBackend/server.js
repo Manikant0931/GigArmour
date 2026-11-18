@@ -63,7 +63,9 @@ const corsOptions = {
       callback(null, true);
     } else {
       console.warn(`[CORS] Blocked origin: ${origin}`);
-      callback(new Error('CORS policy violation'));
+      const corsError = new Error("CORS policy violation");
+      corsError.statusCode = 403;
+      callback(corsError);
     }
   },
   credentials: true,

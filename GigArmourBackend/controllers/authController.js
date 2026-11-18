@@ -283,6 +283,7 @@ const authController = {
         averageDailyDeliveries,
         workHoursPerDay,
         location,
+        locationUpdatedAt: new Date(),
         isOnboarded: true
       };
 
@@ -363,6 +364,9 @@ const authController = {
       }
 
       const updates = { ...parsed.data };
+      if (updates.location) {
+        updates.locationUpdatedAt = new Date();
+      }
       const cityChanged = updates.city && updates.city !== existing.city;
 
       const updated = await User.findByIdAndUpdate(

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
 import { Play, Cloud, Thermometer, Droplets, Eye, CloudDrizzle } from "lucide-react";
 
 import api from "../api/axios";
@@ -83,11 +84,10 @@ const TriggerSimulator = () => {
       return null;
     }
     const claimsCreated = summary.claimsCreated || 0;
-    const autoApproved = summary.claimStatuses?.autoApproved || 0;
-    const provisional = summary.claimStatuses?.provisional || 0;
+    const pendingApproval = summary.claimStatuses?.pendingApproval || 0;
     const underReview = summary.claimStatuses?.underReview || 0;
 
-    return `Simulated ${summary.condition.label} in ${summary.city}: ${claimsCreated} claim(s) created (${autoApproved} approved, ${provisional} provisional, ${underReview} under review).`;
+    return `Simulated ${summary.condition.label} in ${summary.city}: ${claimsCreated} claim(s) created (${pendingApproval} awaiting approval, ${underReview} under review).`;
   }, [summary, condition]);
 
   const handleSubmit = async (event) => {
@@ -105,14 +105,23 @@ const TriggerSimulator = () => {
       });
 
       const data = response.data;
+      const claimsCreated = data.results?.claimsCreated || 0;
       setSummary({
         city,
         condition,
-        claimsCreated: data.results?.claimsCreated || 0,
-        claimStatuses: data.results?.claimStatuses || {}
+        claimsCreated,
+        claimStatuses: data.results?.claimStatuses || {},
+        claimedUsers: data.results?.claimedUsers || [],
+        warning: data.diagnostics?.warning || null
       });
+      if (claimsCreated > 0) {
+        toast.success(`Simulation created ${claimsCreated} claim(s)`);
+      } else {
+        toast(data.diagnostics?.warning || "No new claims triggered");
+      }
     } catch (error) {
       console.error("[TriggerSimulator] Simulation error:", error);
+      toast.error(error.response?.data?.message || "Simulation failed");
     } finally {
       setLoading(false);
     }
@@ -232,11 +241,25 @@ const TriggerSimulator = () => {
       {helperText && (
         <div className="mt-5 flex items-start gap-3 rounded-2xl border border-zinc-300 bg-zinc-100 p-4 dark:border-zinc-700 dark:bg-zinc-500/10">
           <Cloud className="mt-0.5 h-5 w-5 shrink-0 text-zinc-800 dark:text-zinc-200" />
-          <div>
+          <div className="min-w-0">
             <p className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
               Simulation Complete
             </p>
             <p className="mt-0.5 text-xs text-zinc-800 dark:text-zinc-200">{helperText}</p>
+            {summary?.warning && (
+              <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+                {summary.warning}
+              </p>
+            )}
+            {summary?.claimedUsers?.length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-xs text-zinc-600 dark:text-zinc-300">
+                {summary.claimedUsers.map((u, idx) => (
+                  <li key={`${u.userId || idx}`}>
+                    • {u.email || u.userId} — {u.claimsCreated} claim(s)
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       )}

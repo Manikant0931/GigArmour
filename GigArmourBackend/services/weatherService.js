@@ -68,31 +68,36 @@ const simulateWeatherEvent = async (city, condition, value) => {
 
   const mockWeather = {
     heavy_rain: {
-      rainIntensity: value,
+      rainIntensity: value / 3,
+      dailyRainMm: value,
       temperature: 30,
       visibility: 2000,
       finalAQI: 80
     },
     extreme_heat: {
       rainIntensity: 0,
+      dailyRainMm: 0,
       temperature: value,
       visibility: 5000,
       finalAQI: 120
     },
     flood_risk: {
-      rainIntensity: value,
+      rainIntensity: 0,
+      dailyRainMm: value,
       temperature: 28,
       visibility: 500,
       finalAQI: 90
     },
     low_visibility: {
-      rainIntensity: 5,
+      rainIntensity: 0,
+      dailyRainMm: 0,
       temperature: 25,
       visibility: value,
       finalAQI: 200
     },
     aqi_spike: {
       rainIntensity: 0,
+      dailyRainMm: 0,
       temperature: 32,
       visibility: 3000,
       finalAQI: value
@@ -128,11 +133,15 @@ const simulateWeatherEvent = async (city, condition, value) => {
     console.log(`[WeatherService] Processing user ${policy.userId._id} in ${policy.userId.city}`);
     console.log(`[WeatherService] Passing to triggerEngine: userId=${policy.userId._id}, weatherSnapshot=`, JSON.stringify(weatherSnapshot));
     try {
-      const result = await triggerEngine.evaluateTriggers(policy.userId._id, weatherSnapshot);
+      const result = await triggerEngine.evaluateTriggers(
+        policy.userId._id,
+        weatherSnapshot,
+        { triggerSource: "admin_simulator" }
+      );
       console.log(`[WeatherService] ✓ triggerEngine returned:`, JSON.stringify(result));
       claimsCreated += result.claims.length;
-      pendingApproval += result.pendingApproval;
-      underReview += result.underReview;
+      pendingApproval += (result.pendingApproval || 0) + (result.mediumRisk || 0);
+      underReview += result.underReview || 0;
 
       if (result.claims.length > 0) {
         claimedUsers.push({

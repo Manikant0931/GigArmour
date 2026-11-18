@@ -27,6 +27,7 @@ const userSchema = new mongoose.Schema({
     lat: { type: Number },
     lon: { type: Number }
   },
+  locationUpdatedAt: { type: Date, default: null },
   isOnboarded: { type: Boolean, default: false },
   role: { type: String, enum: ["rider", "admin"], default: "rider" },
   lastLoginAt: { type: Date, default: null },

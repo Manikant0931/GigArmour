@@ -68,6 +68,14 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
     loadDetail();
   }, [loadDetail]);
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const handleToggleRole = async () => {
     if (!data?.user) return;
     const nextRole = data.user.role === "admin" ? "rider" : "admin";

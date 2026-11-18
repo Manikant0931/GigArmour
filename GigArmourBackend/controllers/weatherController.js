@@ -34,7 +34,7 @@ const weatherController = {
         });
       }
 
-      console.log(`[WeatherController] User ${req.user.id} simulating weather: city=${city}, condition=${condition}, value=${value}`);
+      console.log(`[WeatherController] User ${req.user._id || req.user.id} simulating weather: city=${city}, condition=${condition}, value=${value}`);
 
       const summary = await weatherService.simulateWeatherEvent(city, condition, Number(value));
       
@@ -51,9 +51,8 @@ const weatherController = {
           policiesScanned: summary.usersChecked,
           claimsCreated: summary.claimsCreated,
           claimStatuses: {
-            autoApproved: summary.autoApproved,
-            provisional: summary.provisional,
-            underReview: summary.underReview
+            pendingApproval: summary.pendingApproval || 0,
+            underReview: summary.underReview || 0
           }
         }
       };
@@ -89,9 +88,8 @@ const weatherController = {
         note: `Simulated ${condition} with value ${value} in ${city}`,
         metadata: {
           claimsCreated: summary.claimsCreated,
-          autoApproved: summary.autoApproved,
-          provisional: summary.provisional,
-          underReview: summary.underReview
+          pendingApproval: summary.pendingApproval || 0,
+          underReview: summary.underReview || 0
         }
       });
 
@@ -144,7 +142,7 @@ const weatherController = {
           return a.name.localeCompare(b.name);
         });
 
-      console.log(`[WeatherController] getActivePolicyCities for user ${req.user.id}: ${cities.filter(c => c.isActive).length} cities with active policies`);
+      console.log(`[WeatherController] getActivePolicyCities for user ${req.user._id || req.user.id}: ${cities.filter(c => c.isActive).length} cities with active policies`);
 
       return res.status(200).json({ 
         cities,

@@ -162,7 +162,17 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
     }
   };
 
-  const fraudLayers = claim?.fraudDetails?.layers || claim?.fraudLayers || null;
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && !submitting) onClose?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, submitting]);
+
+  const fraudAssessment = claim?.fraudAssessment || null;
+  const layerScores = fraudAssessment?.layerScores || null;
+  const fraudSignals = fraudAssessment?.signals || [];
   const rider = claim?.userId && typeof claim.userId === "object" ? claim.userId : null;
   const bankReady = hasCompleteBank(rider?.bankDetails);
   const approvedCap = Math.min(
@@ -377,10 +387,69 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                   </p>
                 )}
 
-                {fraudLayers && (
-                  <pre className="mt-3 overflow-x-auto rounded-lg bg-zinc-50 p-3 font-mono text-[11px] text-zinc-700 dark:bg-[#0b0c0e] dark:text-zinc-300">
-                    {JSON.stringify(fraudLayers, null, 2)}
-                  </pre>
+                {layerScores && (
+                  <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+                    {[
+                      { label: "GPS Integrity", value: layerScores.gps || 0, max: 35 },
+                      { label: "Behavioral", value: layerScores.behavioral || 0, max: 35 },
+                      { label: "Network Velocity", value: layerScores.network || 0, max: 30 }
+                    ].map((layer) => (
+                      <div
+                        key={layer.label}
+                        className="rounded-lg bg-zinc-50 p-2.5 dark:bg-[#0b0c0e]"
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                          <span>{layer.label}</span>
+                          <span className="tabular-nums font-mono font-bold text-zinc-950 dark:text-white">
+                            {layer.value}/{layer.max}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                          <div
+                            className={`h-full rounded-full ${
+                              layer.value >= layer.max * 0.6
+                                ? "bg-rose-500"
+                                : layer.value > 0
+                                  ? "bg-[#ea580c]"
+                                  : "bg-emerald-500"
+                            }`}
+                            style={{ width: `${Math.min(100, (layer.value / layer.max) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {fraudSignals.length > 0 && (
+                  <div className="mt-3 space-y-1.5 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                    {fraudSignals.map((sig, idx) => (
+                      <div
+                        key={`${sig.code}-${idx}`}
+                        className="flex items-start justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                            {sig.code}
+                          </span>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                            {sig.detail}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                            sig.severity === "high"
+                              ? "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
+                              : sig.severity === "medium"
+                                ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                                : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                          }`}
+                        >
+                          +{sig.points} pts
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
 

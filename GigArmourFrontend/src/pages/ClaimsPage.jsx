@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import toast from "react-hot-toast";
 import { CheckCircle2, Clock, RefreshCw, ShieldAlert } from "lucide-react";
 
 import api from "../api/axios";
@@ -49,14 +50,16 @@ const ClaimsPage = () => {
   const handleAppeal = async (claimId, payload) => {
     try {
       await api.post(`/claims/${claimId}/appeal`, payload);
+      toast.success("Appeal submitted for admin review");
       setAppealingClaim(null);
       fetchClaims();
     } catch (err) {
       const msg =
         err.response?.data?.message ||
-        err.response?.data?.errors ||
         "Appeal submission failed.";
+      toast.error(typeof msg === "string" ? msg : "Appeal submission failed.");
       setError(typeof msg === "string" ? msg : "Appeal submission failed.");
+      throw err;
     }
   };
 

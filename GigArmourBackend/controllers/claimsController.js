@@ -163,42 +163,60 @@ const claimsController = {
         filter.status = statusFilter;
       }
 
-      const [claims, totalCount] = await Promise.all([
+      const [claims, totalCount, summaryAgg] = await Promise.all([
         Claim.find(filter)
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
           .lean(),
-        Claim.countDocuments(filter)
+        Claim.countDocuments(filter),
+        Claim.aggregate([
+          { $match: { userId } },
+          {
+            $group: {
+              _id: null,
+              totalClaims: { $sum: 1 },
+              totalPaidAmount: {
+                $sum: {
+                  $cond: [
+                    { $eq: ["$status", "paid"] },
+                    { $ifNull: ["$payoutBreakdown.paidAmount", "$claimAmount"] },
+                    0
+                  ]
+                }
+              },
+              pendingApprovalAmount: {
+                $sum: {
+                  $cond: [
+                    { $in: ["$status", ["pending_approval", "under_review", "approved"]] },
+                    "$claimAmount",
+                    0
+                  ]
+                }
+              },
+              underReviewCount: {
+                $sum: { $cond: [{ $eq: ["$status", "under_review"] }, 1, 0] }
+              }
+            }
+          }
+        ])
       ]);
 
       const sanitizedClaims = claims.map((c) => sanitizeClaimForRider(c));
-
-      let totalPaidAmount = 0;
-      let pendingApprovalAmount = 0;
-      let totalClaims = 0;
-      let underReviewCount = 0;
-
-      claims.forEach((c) => {
-        totalClaims++;
-        if (c.status === "paid") {
-          totalPaidAmount += c.payoutBreakdown?.paidAmount || 0;
-        }
-        if (c.status === "pending_approval" || c.status === "under_review") {
-          pendingApprovalAmount += c.claimAmount || 0;
-        }
-        if (c.status === "under_review") {
-          underReviewCount++;
-        }
-      });
+      const agg = summaryAgg[0] || {
+        totalPaidAmount: 0,
+        pendingApprovalAmount: 0,
+        totalClaims: 0,
+        underReviewCount: 0
+      };
 
       return res.status(200).json({
         claims: sanitizedClaims,
         summary: {
-          totalPaidAmount,
-          pendingApprovalAmount,
-          totalClaims,
-          underReviewCount
+          totalPaidAmount: Math.round(agg.totalPaidAmount || 0),
+          pendingApprovalAmount: Math.round(agg.pendingApprovalAmount || 0),
+          totalClaims: agg.totalClaims || 0,
+          underReviewCount: agg.underReviewCount || 0
         },
         pagination: {
           page,
@@ -260,11 +278,13 @@ const claimsController = {
       if (coords) {
         await User.findByIdAndUpdate(
           userId,
-          { location: { lat: coords.lat, lon: coords.lon } },
+          { location: { lat: coords.lat, lon: coords.lon }, locationUpdatedAt: new Date() },
           { new: false }
         );
       }
-      const result = await triggerEngine.checkTriggersForUser(userId, coords);
+      const result = await triggerEngine.checkTriggersForUser(userId, coords, {
+        triggerSource: "manual_check"
+      });
 
       if (!result.triggered) {
         return res.status(200).json({
