@@ -1,19 +1,64 @@
 const { getAuth } = require("@clerk/express");
 const User = require("../models/User");
 
-const requireClerkSession = (req, res, next) => {
-  const { userId } = getAuth(req);
+const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const ACTIVE_TOUCH_THROTTLE_MS = 30 * 1000; // Write lastActiveAt at most every 30s
+
+const isSessionIdleExpired = (user, sessionId, nowMs = Date.now()) => {
+  if (!user || !sessionId || !user.lastSessionId || !user.lastActiveAt) {
+    return false;
+  }
+  if (user.lastSessionId !== sessionId) {
+    // New Clerk session — never treat as expired
+    return false;
+  }
+  const lastActiveMs = new Date(user.lastActiveAt).getTime();
+  return Number.isFinite(lastActiveMs) && nowMs - lastActiveMs >= SESSION_IDLE_TIMEOUT_MS;
+};
+
+const touchUserActivity = async (user, sessionId, nowMs = Date.now()) => {
+  if (!user || (sessionId && user.lastSessionId && user.lastSessionId !== sessionId)) {
+    return;
+  }
+  const lastActiveMs = user.lastActiveAt ? new Date(user.lastActiveAt).getTime() : 0;
+  if (nowMs - lastActiveMs >= ACTIVE_TOUCH_THROTTLE_MS) {
+    user.lastActiveAt = new Date(nowMs);
+    await User.updateOne({ _id: user._id }, { $set: { lastActiveAt: user.lastActiveAt } });
+  }
+};
+
+const sendSessionExpired = (res) =>
+  res.status(401).json({
+    error: "Session expired after 5 minutes of inactivity. Please sign in again.",
+    code: "SESSION_EXPIRED"
+  });
+
+const requireClerkSession = async (req, res, next) => {
+  const { userId, sessionId } = getAuth(req);
 
   if (!userId) {
     return res.status(401).json({ error: "Authentication required" });
   }
 
   req.clerkId = userId;
-  return next();
+  req.sessionId = sessionId || null;
+
+  try {
+    const user = await User.findOne({ clerkId: userId }).select("_id lastSessionId lastActiveAt");
+    if (user) {
+      if (isSessionIdleExpired(user, req.sessionId)) {
+        return sendSessionExpired(res);
+      }
+      await touchUserActivity(user, req.sessionId);
+    }
+    return next();
+  } catch {
+    return res.status(500).json({ error: "Authentication lookup failed" });
+  }
 };
 
 const requireAuth = async (req, res, next) => {
-  const { userId } = getAuth(req);
+  const { userId, sessionId } = getAuth(req);
 
   if (!userId) {
     return res.status(401).json({ error: "Authentication required" });
@@ -29,6 +74,10 @@ const requireAuth = async (req, res, next) => {
       });
     }
 
+    if (isSessionIdleExpired(user, sessionId || null)) {
+      return sendSessionExpired(res);
+    }
+
     if (!user.isOnboarded && user.role !== "admin") {
       return res.status(403).json({
         error: "Complete rider onboarding first",
@@ -36,10 +85,13 @@ const requireAuth = async (req, res, next) => {
       });
     }
 
+    await touchUserActivity(user, sessionId || null);
+
     req.clerkId = userId;
+    req.sessionId = sessionId || null;
     req.user = user;
     return next();
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: "Authentication lookup failed" });
   }
 };
@@ -52,6 +104,8 @@ const requireAdmin = (req, res, next) => {
 };
 
 module.exports = {
+  SESSION_IDLE_TIMEOUT_MS,
+  isSessionIdleExpired,
   requireClerkSession,
   requireAuth,
   requireAdmin

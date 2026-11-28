@@ -6,6 +6,7 @@ const router = express.Router();
 
 // Clerk-based auth endpoints
 router.get("/me", requireClerkSession, authController.me);
+router.post("/heartbeat", requireClerkSession, authController.heartbeat);
 router.post("/session-event", requireClerkSession, authController.trackSessionEvent);
 router.post("/onboarding", requireClerkSession, authController.onboarding);
 router.put("/profile", requireClerkSession, authController.updateProfile);

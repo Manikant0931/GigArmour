@@ -133,19 +133,7 @@ const authController = {
   me: async (req, res) => {
     try {
       const clerkId = req.clerkId;
-      let user = await ensureUserFromClerk(clerkId);
-
-      if (user) {
-        const now = Date.now();
-        const lastActive = user.lastActiveAt ? new Date(user.lastActiveAt).getTime() : 0;
-        if (now - lastActive > 5 * 60 * 1000) {
-          user = await User.findByIdAndUpdate(
-            user._id,
-            { $set: { lastActiveAt: new Date(now) } },
-            { returnDocument: "after" }
-          );
-        }
-      }
+      const user = await ensureUserFromClerk(clerkId);
 
       return res.status(200).json({
         user: user ? (user.toObject ? user.toObject() : user) : null,
@@ -154,6 +142,22 @@ const authController = {
     } catch (error) {
       console.error("[Auth] me error:", error.message);
       return res.status(500).json({ message: "Unable to fetch profile" });
+    }
+  },
+
+  heartbeat: async (req, res) => {
+    try {
+      const clerkId = req.clerkId;
+      const now = new Date();
+      await User.updateOne({ clerkId }, { $set: { lastActiveAt: now } });
+      return res.status(200).json({
+        alive: true,
+        lastActiveAt: now.toISOString(),
+        timeoutMs: 5 * 60 * 1000
+      });
+    } catch (error) {
+      console.error("[Auth] heartbeat error:", error.message);
+      return res.status(500).json({ message: "Unable to update session activity" });
     }
   },
 

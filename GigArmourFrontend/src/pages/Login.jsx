@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { SignIn } from "@clerk/react";
-import { Link } from "react-router-dom";
-import { CheckCircle2 } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { CheckCircle2, Clock } from "lucide-react";
 
 import api from "../api/axios";
 import BrandLogo from "../components/BrandLogo";
 import ThemeToggle from "../components/ThemeToggle";
 
 const Login = () => {
+  const [searchParams] = useSearchParams();
+  const sessionExpired = searchParams.get("reason") === "session_expired";
   const [platforms, setPlatforms] = useState([]);
 
   useEffect(() => {
@@ -62,7 +64,15 @@ const Login = () => {
         <Link to="/" className="mb-8 inline-flex items-center lg:hidden">
           <BrandLogo size="h-9 w-9" textClass="text-lg text-zinc-950 dark:text-white" />
         </Link>
-        <div className="w-full max-w-md">
+        <div className="w-full max-w-md space-y-4">
+          {sessionExpired && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Your session expired after 5 minutes away from the website. Please sign in again to continue.
+              </span>
+            </div>
+          )}
           <SignIn
             routing="path"
             path="/login"

@@ -9,9 +9,14 @@ const api = axios.create({
 });
 
 let authTokenGetter = null;
+let sessionExpiredHandler = null;
 
 export const setAuthTokenGetter = (fn) => {
   authTokenGetter = fn;
+};
+
+export const setSessionExpiredHandler = (fn) => {
+  sessionExpiredHandler = fn;
 };
 
 api.interceptors.request.use(async (config) => {
@@ -27,5 +32,19 @@ api.interceptors.request.use(async (config) => {
   }
   return config;
 });
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (
+      error?.response?.status === 401 &&
+      error?.response?.data?.code === "SESSION_EXPIRED" &&
+      sessionExpiredHandler
+    ) {
+      sessionExpiredHandler();
+    }
+    return Promise.reject(error);
+  }
+);
 
 export default api;
