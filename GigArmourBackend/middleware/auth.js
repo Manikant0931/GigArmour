@@ -4,6 +4,9 @@ const User = require("../models/User");
 const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 const ACTIVE_TOUCH_THROTTLE_MS = 30 * 1000; // Write lastActiveAt at most every 30s
 
+const isSessionRevoked = (user, sessionId) =>
+  Boolean(user && sessionId && user.revokedSessionId && user.revokedSessionId === sessionId);
+
 const isSessionIdleExpired = (user, sessionId, nowMs = Date.now()) => {
   if (!user || !sessionId || !user.lastSessionId || !user.lastActiveAt) {
     return false;
@@ -44,9 +47,11 @@ const requireClerkSession = async (req, res, next) => {
   req.sessionId = sessionId || null;
 
   try {
-    const user = await User.findOne({ clerkId: userId }).select("_id lastSessionId lastActiveAt");
+    const user = await User.findOne({ clerkId: userId }).select(
+      "_id lastSessionId revokedSessionId lastActiveAt"
+    );
     if (user) {
-      if (isSessionIdleExpired(user, req.sessionId)) {
+      if (isSessionRevoked(user, req.sessionId) || isSessionIdleExpired(user, req.sessionId)) {
         return sendSessionExpired(res);
       }
       await touchUserActivity(user, req.sessionId);
@@ -74,7 +79,7 @@ const requireAuth = async (req, res, next) => {
       });
     }
 
-    if (isSessionIdleExpired(user, sessionId || null)) {
+    if (isSessionRevoked(user, sessionId || null) || isSessionIdleExpired(user, sessionId || null)) {
       return sendSessionExpired(res);
     }
 
@@ -105,6 +110,7 @@ const requireAdmin = (req, res, next) => {
 
 module.exports = {
   SESSION_IDLE_TIMEOUT_MS,
+  isSessionRevoked,
   isSessionIdleExpired,
   requireClerkSession,
   requireAuth,

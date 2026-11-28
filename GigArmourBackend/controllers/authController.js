@@ -161,6 +161,22 @@ const authController = {
     }
   },
 
+  logout: async (req, res) => {
+    try {
+      const { userId, sessionId } = getAuth(req);
+      if (userId && sessionId) {
+        await User.updateOne(
+          { clerkId: userId },
+          { $set: { revokedSessionId: sessionId } }
+        );
+      }
+      return res.status(200).json({ revoked: Boolean(userId && sessionId) });
+    } catch (error) {
+      console.error("[Auth] logout error:", error.message);
+      return res.status(500).json({ message: "Unable to revoke session" });
+    }
+  },
+
   trackSessionEvent: async (req, res) => {
     try {
       const clerkId = req.clerkId;

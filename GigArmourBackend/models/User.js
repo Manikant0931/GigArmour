@@ -36,6 +36,7 @@ const userSchema = new mongoose.Schema({
   lastLoginIp: { type: String, default: null },
   lastUserAgent: { type: String, default: null },
   lastSessionId: { type: String, default: null },
+  revokedSessionId: { type: String, default: null },
   clerkLastSignInAt: { type: Date, default: null },
   authProvider: { type: String, default: null },
   createdAt: { type: Date, default: Date.now }

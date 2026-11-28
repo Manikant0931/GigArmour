@@ -9,7 +9,13 @@ import ThemeToggle from "../components/ThemeToggle";
 
 const Login = () => {
   const [searchParams] = useSearchParams();
-  const sessionExpired = searchParams.get("reason") === "session_expired";
+  const reason = searchParams.get("reason");
+  const sessionExpiredMessage =
+    reason === "browser_closed"
+      ? "Your session expired when the browser was closed. Please sign in again."
+      : reason === "session_expired"
+        ? "Your session expired after 5 minutes away from the website. Please sign in again."
+        : null;
   const [platforms, setPlatforms] = useState([]);
 
   useEffect(() => {
@@ -65,12 +71,10 @@ const Login = () => {
           <BrandLogo size="h-9 w-9" textClass="text-lg text-zinc-950 dark:text-white" />
         </Link>
         <div className="w-full max-w-md space-y-4">
-          {sessionExpired && (
+          {sessionExpiredMessage && (
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
               <Clock className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
-                Your session expired after 5 minutes away from the website. Please sign in again to continue.
-              </span>
+              <span>{sessionExpiredMessage}</span>
             </div>
           )}
           <SignIn
