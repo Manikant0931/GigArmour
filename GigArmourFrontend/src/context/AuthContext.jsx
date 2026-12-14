@@ -2,379 +2,461 @@ import { createContext, useContext, useCallback, useEffect, useRef, useState } f
 import { useAuth as useClerkAuth, useUser } from "@clerk/react";
 import toast from "react-hot-toast";
 
-import api, { setAuthTokenGetter, setSessionExpiredHandler } from "../api/axios";
+import api, {
+  clearAccessToken,
+  getAccessToken,
+  setAccessToken,
+  setActivityHandler,
+  setAuthFailureHandler,
+  setAuthTokenGetter,
+  setRefreshHandler
+} from "../services/api";
 
-const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
-const CHECK_INTERVAL_MS = 10 * 1000; // Check every 10s
-const LOCAL_TOUCH_THROTTLE_MS = 10 * 1000; // Write localStorage at most every 10s
-const SERVER_HEARTBEAT_INTERVAL_MS = 60 * 1000; // Sync activity to backend at most every 60s
-const TAB_HEARTBEAT_INTERVAL_MS = 3 * 1000; // Track open browser tabs
-const TAB_STALE_MS = 10 * 1000; // Consider a tab closed if heartbeat > 10s old
+export const AUTH_CHANNEL_NAME = "gigarmour_auth";
+export const ADMIN_IDLE_TIMEOUT_MS = 20 * 60 * 1000; // 20 minutes
+export const ADMIN_WARNING_LEAD_MS = 60 * 1000; // 60s countdown at minute 19
+export const ADMIN_WARNING_AT_MS = ADMIN_IDLE_TIMEOUT_MS - ADMIN_WARNING_LEAD_MS;
+const ADMIN_ACTIVITY_BROADCAST_THROTTLE_MS = 15 * 1000;
+const ADMIN_SERVER_PING_THROTTLE_MS = 60 * 1000;
+const IDLE_CHECK_INTERVAL_MS = 1000;
 
-const SESSION_ID_KEY = "gigarmour_session_id";
-const LAST_ACTIVE_KEY = "gigarmour_last_active_at";
-const HIDDEN_AT_KEY = "gigarmour_hidden_at";
-const OPEN_TABS_KEY = "gigarmour_open_tabs";
-const TAB_ALIVE_KEY = "gigarmour_tab_alive"; // sessionStorage (cleared on tab/browser close, preserved on F5 refresh)
+const EXPIRY_TOAST_MESSAGE =
+  "Your session expired for security. Sign in to continue where you left off.";
 
-const readNumber = (key) => {
-  try {
-    const raw = localStorage.getItem(key);
-    const val = raw ? Number(raw) : NaN;
-    return Number.isFinite(val) && val > 0 ? val : null;
-  } catch {
-    return null;
+const buildLoginRedirectUrl = (expired = false) => {
+  const pathAndQuery = `${window.location.pathname}${window.location.search}`;
+  const isAuthPage =
+    window.location.pathname.startsWith("/login") ||
+    window.location.pathname.startsWith("/register");
+  const params = new URLSearchParams();
+  if (!isAuthPage && pathAndQuery && pathAndQuery !== "/") {
+    params.set("redirect", pathAndQuery);
   }
-};
-
-const writeValue = (key, val) => {
-  try {
-    if (val == null) localStorage.removeItem(key);
-    else localStorage.setItem(key, String(val));
-  } catch {
-    // Ignore storage failures
+  if (expired) {
+    params.set("reason", "expired");
   }
+  const qs = params.toString();
+  return qs ? `/login?${qs}` : "/login";
 };
-
-const readOpenTabs = () => {
-  try {
-    const raw = localStorage.getItem(OPEN_TABS_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-
-const writeOpenTabs = (tabs) => {
-  try {
-    localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(tabs));
-  } catch {
-    // Ignore storage failures
-  }
-};
-
-const pruneStaleTabs = (tabs, nowMs) => {
-  const fresh = {};
-  for (const [id, ts] of Object.entries(tabs)) {
-    if (Number.isFinite(Number(ts)) && nowMs - Number(ts) < TAB_STALE_MS) {
-      fresh[id] = Number(ts);
-    }
-  }
-  return fresh;
-};
-
-const clearSessionStorageKeys = () => {
-  writeValue(SESSION_ID_KEY, null);
-  writeValue(LAST_ACTIVE_KEY, null);
-  writeValue(HIDDEN_AT_KEY, null);
-  writeValue(OPEN_TABS_KEY, null);
-  try {
-    sessionStorage.removeItem(TAB_ALIVE_KEY);
-  } catch {
-    // Ignore
-  }
-};
-
-const generateTabId = () =>
-  `tab_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const { isLoaded, isSignedIn, sessionId, getToken, signOut } = useClerkAuth();
+  const { isLoaded: clerkLoaded, isSignedIn: clerkSignedIn, sessionId: clerkSessionId, getToken, signOut: clerkSignOut } =
+    useClerkAuth();
   const { user: clerkUser } = useUser();
 
+  // status: 'loading' | 'authenticated' | 'unauthenticated'
+  const [status, setStatus] = useState("loading");
   const [user, setUser] = useState(null);
   const [isOnboarded, setIsOnboarded] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [sessionMeta, setSessionMeta] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
 
-  const trackedSessionRef = useRef(null);
-  const expiringRef = useRef(false);
-  const tabIdRef = useRef(generateTabId());
-  const lastLocalTouchRef = useRef(0);
-  const lastServerHeartbeatRef = useRef(0);
+  // Admin idle countdown state
+  const [idleWarningOpen, setIdleWarningOpen] = useState(false);
+  const [idleSecondsLeft, setIdleSecondsLeft] = useState(60);
+  const [extendingSession, setExtendingSession] = useState(false);
+
+  const channelRef = useRef(null);
+  const bootedRef = useRef(false);
+  const lastActiveAtRef = useRef(Date.now());
+  const lastActivityBroadcastRef = useRef(0);
+  const lastServerPingRef = useRef(0);
+  const loggingOutRef = useRef(false);
+  const sessionEventSentRef = useRef(null);
+  const clerkExchangedForRef = useRef(null);
+
+  const isAdmin = user?.role === "admin";
+  const isSignedIn = status === "authenticated";
 
   useEffect(() => {
     setAuthTokenGetter(async () => getToken());
   }, [getToken]);
 
-  const expireSession = useCallback(
-    async (reason = "session_expired") => {
-      if (expiringRef.current) return;
-      expiringRef.current = true;
+  const broadcast = useCallback((type, payload = {}) => {
+    try {
+      channelRef.current?.postMessage({ type, ...payload, ts: Date.now() });
+    } catch {
+      // BroadcastChannel unsupported or closed
+    }
+  }, []);
 
-      // Best-effort revoke current Clerk session ID on the backend
-      api.post("/auth/logout").catch(() => {});
+  const applyAuthenticatedPayload = useCallback((data, { emitRefresh = false } = {}) => {
+    if (data?.accessToken) {
+      setAccessToken(data.accessToken);
+      if (emitRefresh) {
+        broadcast("TOKEN_REFRESHED", { accessToken: data.accessToken });
+      }
+    }
+    const nextUser = data?.user || null;
+    setUser(nextUser);
+    setIsOnboarded(Boolean(data?.isOnboarded ?? nextUser?.isOnboarded));
+    if (data?.session) {
+      setSessionMeta(data.session);
+    }
+    setStatus("authenticated");
+    lastActiveAtRef.current = Date.now();
+    setIdleWarningOpen(false);
+    setIdleSecondsLeft(60);
 
-      clearSessionStorageKeys();
-      trackedSessionRef.current = null;
-      setUser(null);
-      setIsOnboarded(false);
-      setIsAdmin(false);
+    const trackKey = data?.session?.id || nextUser?.clerkId || "active";
+    if (nextUser && sessionEventSentRef.current !== trackKey) {
+      sessionEventSentRef.current = trackKey;
+      api.post("/auth/session-event").catch(() => {});
+    }
+  }, [broadcast]);
 
-      const message =
-        reason === "browser_closed"
-          ? "Your session expired when the browser was closed. Please sign in again."
-          : "Session expired after 5 minutes away. Please sign in again.";
+  const clearLocalAuthState = useCallback(() => {
+    clearAccessToken();
+    setUser(null);
+    setIsOnboarded(false);
+    setSessionMeta(null);
+    setIdleWarningOpen(false);
+    setIdleSecondsLeft(60);
+    setStatus("unauthenticated");
+    sessionEventSentRef.current = null;
+    clerkExchangedForRef.current = null;
+  }, []);
 
-      toast.error(message, {
-        id: "session-expired",
-        duration: 5000
-      });
+  const performLogout = useCallback(
+    async ({ expired = false, fromBroadcast = false, redirectTo = null } = {}) => {
+      if (loggingOutRef.current) return;
+      loggingOutRef.current = true;
 
-      const redirectUrl = `/login?reason=${encodeURIComponent(reason)}`;
+      if (!fromBroadcast) {
+        broadcast("LOGOUT", { expired });
+        api.post("/auth/logout").catch(() => {});
+      }
+
+      clearLocalAuthState();
+
+      if (expired) {
+        toast(EXPIRY_TOAST_MESSAGE, { id: "session-expired", duration: 5000 });
+      }
+
+      const targetUrl = redirectTo || (expired ? buildLoginRedirectUrl(true) : "/login");
       try {
-        await signOut({ redirectUrl });
+        if (clerkSignedIn) {
+          await clerkSignOut({ redirectUrl: targetUrl });
+        } else if (
+          !fromBroadcast ||
+          (!window.location.pathname.startsWith("/login") &&
+            !window.location.pathname.startsWith("/register") &&
+            window.location.pathname !== "/")
+        ) {
+          if (expired || !window.location.pathname.startsWith("/login")) {
+            window.location.assign(targetUrl);
+          }
+        }
       } catch {
-        if (!window.location.pathname.startsWith("/login")) {
-          window.location.assign(redirectUrl);
+        if (expired || !window.location.pathname.startsWith("/login")) {
+          window.location.assign(targetUrl);
         }
       } finally {
         setTimeout(() => {
-          expiringRef.current = false;
-        }, 2000);
+          loggingOutRef.current = false;
+        }, 1000);
       }
     },
-    [signOut]
+    [broadcast, clearLocalAuthState, clerkSignedIn, clerkSignOut]
+  );
+
+  // Register BroadcastChannel for cross-tab sync
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return undefined;
+
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    channelRef.current = channel;
+
+    channel.onmessage = (event) => {
+      const msg = event?.data;
+      if (!msg?.type) return;
+
+      if (msg.type === "LOGOUT") {
+        performLogout({ expired: Boolean(msg.expired), fromBroadcast: true });
+      } else if (msg.type === "ADMIN_ACTIVITY") {
+        const ts = Number(msg.ts) || Date.now();
+        if (ts > lastActiveAtRef.current) {
+          lastActiveAtRef.current = ts;
+        }
+        setIdleWarningOpen(false);
+        setIdleSecondsLeft(60);
+      } else if (msg.type === "TOKEN_REFRESHED" || msg.type === "SESSION_EXTENDED") {
+        if (msg.accessToken) {
+          setAccessToken(msg.accessToken);
+        }
+        lastActiveAtRef.current = Date.now();
+        setIdleWarningOpen(false);
+        setIdleSecondsLeft(60);
+      }
+    };
+
+    return () => {
+      channel.close();
+      channelRef.current = null;
+    };
+  }, [performLogout]);
+
+  // Wire single-flight refresh handler & auth failure handler into Axios client
+  const refreshSessionToken = useCallback(
+    async ({ extendActivity = true } = {}) => {
+      const response = await api.post("/auth/refresh", { extendActivity });
+      const data = response.data || {};
+      if (data.accessToken) {
+        setAccessToken(data.accessToken);
+        broadcast("TOKEN_REFRESHED", { accessToken: data.accessToken });
+      }
+      if (data.user) {
+        setUser(data.user);
+        setIsOnboarded(Boolean(data.isOnboarded ?? data.user.isOnboarded));
+      }
+      if (data.session) {
+        setSessionMeta(data.session);
+      }
+      setStatus("authenticated");
+      if (extendActivity) {
+        lastActiveAtRef.current = Date.now();
+        setIdleWarningOpen(false);
+        setIdleSecondsLeft(60);
+      }
+      return data.accessToken;
+    },
+    [broadcast]
   );
 
   useEffect(() => {
-    setSessionExpiredHandler(() => {
-      if (isSignedIn) {
-        expireSession("session_expired");
-      }
+    setRefreshHandler(() => refreshSessionToken({ extendActivity: true }));
+    setAuthFailureHandler(() => {
+      performLogout({ expired: true });
     });
-    return () => setSessionExpiredHandler(null);
-  }, [isSignedIn, expireSession]);
+    return () => {
+      setRefreshHandler(null);
+      setAuthFailureHandler(null);
+    };
+  }, [refreshSessionToken, performLogout]);
 
-  // Enforce browser-close expiry AND 5-minute continuous absence / inactivity expiry
+  // Zero-flicker boot: run POST /api/auth/refresh ONCE on mount
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) {
-      if (isLoaded && !isSignedIn) {
-        clearSessionStorageKeys();
-      }
-      return undefined;
-    }
+    if (bootedRef.current) return;
+    bootedRef.current = true;
 
-    const activeSessionKey = sessionId || "clerk-session";
-    const tabId = tabIdRef.current;
-    const now = Date.now();
-
-    let storedSessionKey = null;
-    let tabAlreadyAlive = false;
-    try {
-      storedSessionKey = localStorage.getItem(SESSION_ID_KEY);
-      tabAlreadyAlive = sessionStorage.getItem(TAB_ALIVE_KEY) === "1";
-    } catch {
-      storedSessionKey = null;
-      tabAlreadyAlive = false;
-    }
-
-    const existingOpenTabs = pruneStaleTabs(readOpenTabs(), now);
-    const hasAnotherLiveTab = Object.keys(existingOpenTabs).some((id) => id !== tabId);
-
-    if (storedSessionKey === activeSessionKey) {
-      // Same Clerk session: check if browser/tab was closed and reopened
-      if (!tabAlreadyAlive && !hasAnotherLiveTab) {
-        expireSession("browser_closed");
-        return undefined;
-      }
-
-      // Check 5-minute idle / away timeout
-      const lastActive = readNumber(LAST_ACTIVE_KEY);
-      const hiddenAt = readNumber(HIDDEN_AT_KEY);
-      if (
-        (hiddenAt && now - hiddenAt >= IDLE_TIMEOUT_MS) ||
-        (lastActive && now - lastActive >= IDLE_TIMEOUT_MS)
-      ) {
-        expireSession("session_expired");
-        return undefined;
-      }
-
-      // Clear hidden marker after valid reload / tab return
-      if (!document.hidden) {
-        writeValue(HIDDEN_AT_KEY, null);
-        writeValue(LAST_ACTIVE_KEY, now);
-        lastLocalTouchRef.current = now;
-      }
-    } else {
-      // Fresh login session — initialize clean markers
-      writeValue(SESSION_ID_KEY, activeSessionKey);
-      writeValue(LAST_ACTIVE_KEY, now);
-      writeValue(HIDDEN_AT_KEY, document.hidden ? now : null);
-      lastLocalTouchRef.current = now;
-      lastServerHeartbeatRef.current = now;
-    }
-
-    // Mark this tab alive in sessionStorage (survives F5 refresh, cleared on browser/tab close)
-    try {
-      sessionStorage.setItem(TAB_ALIVE_KEY, "1");
-    } catch {
-      // Ignore
-    }
-
-    const touchOpenTab = () => {
-      const ts = Date.now();
-      const tabs = pruneStaleTabs(readOpenTabs(), ts);
-      tabs[tabId] = ts;
-      writeOpenTabs(tabs);
-    };
-
-    const removeOpenTab = () => {
-      const ts = Date.now();
-      const tabs = pruneStaleTabs(readOpenTabs(), ts);
-      delete tabs[tabId];
-      writeOpenTabs(tabs);
-    };
-
-    touchOpenTab();
-
-    const checkExpiry = () => {
-      const ts = Date.now();
-      const lastActive = readNumber(LAST_ACTIVE_KEY);
-      const hiddenAt = readNumber(HIDDEN_AT_KEY);
-      if (
-        (hiddenAt && ts - hiddenAt >= IDLE_TIMEOUT_MS) ||
-        (lastActive && ts - lastActive >= IDLE_TIMEOUT_MS)
-      ) {
-        expireSession("session_expired");
-        return true;
-      }
-      return false;
-    };
-
-    const recordActivity = (forceCheck = false) => {
-      if (document.hidden) return;
-      if (checkExpiry()) return;
-      const ts = Date.now();
-      if (forceCheck || ts - lastLocalTouchRef.current >= LOCAL_TOUCH_THROTTLE_MS) {
-        lastLocalTouchRef.current = ts;
-        writeValue(LAST_ACTIVE_KEY, ts);
-        writeValue(HIDDEN_AT_KEY, null);
-      }
-      if (ts - lastServerHeartbeatRef.current >= SERVER_HEARTBEAT_INTERVAL_MS) {
-        lastServerHeartbeatRef.current = ts;
-        api.post("/auth/heartbeat").catch(() => {});
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        writeValue(HIDDEN_AT_KEY, Date.now());
-      } else {
-        if (!checkExpiry()) {
-          writeValue(HIDDEN_AT_KEY, null);
-          touchOpenTab();
-          recordActivity(true);
+    let cancelled = false;
+    const hydrate = async () => {
+      try {
+        const res = await api.post("/auth/refresh", { extendActivity: true });
+        if (cancelled) return;
+        applyAuthenticatedPayload(res.data, { emitRefresh: false });
+      } catch {
+        // Silent refresh failed — we'll check Clerk session exchange once Clerk loads
+        if (!cancelled) {
+          setStatus((prev) => (prev === "loading" ? "checking_clerk" : prev));
         }
       }
     };
 
-    const handlePageHide = () => {
-      writeValue(HIDDEN_AT_KEY, Date.now());
-      removeOpenTab();
-    };
-
-    const handleStorage = (event) => {
-      if (event.key === SESSION_ID_KEY && event.newValue === null && isSignedIn) {
-        expireSession("session_expired");
-      }
-    };
-
-    const onActivity = () => recordActivity(false);
-    const activityEvents = [
-      "pointerdown",
-      "keydown",
-      "scroll",
-      "touchstart",
-      "click",
-      "focus"
-    ];
-    activityEvents.forEach((evt) => {
-      window.addEventListener(evt, onActivity, { passive: true });
-    });
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("pagehide", handlePageHide);
-    window.addEventListener("beforeunload", handlePageHide);
-    window.addEventListener("storage", handleStorage);
-
-    const idleIntervalId = window.setInterval(checkExpiry, CHECK_INTERVAL_MS);
-    const tabIntervalId = window.setInterval(touchOpenTab, TAB_HEARTBEAT_INTERVAL_MS);
-
+    hydrate();
     return () => {
-      window.clearInterval(idleIntervalId);
-      window.clearInterval(tabIntervalId);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("pagehide", handlePageHide);
-      window.removeEventListener("beforeunload", handlePageHide);
-      window.removeEventListener("storage", handleStorage);
-      activityEvents.forEach((evt) => {
-        window.removeEventListener(evt, onActivity);
-      });
+      cancelled = true;
     };
-  }, [isLoaded, isSignedIn, sessionId, expireSession]);
+  }, [applyAuthenticatedPayload]);
 
-  const refreshProfile = useCallback(async () => {
-    if (!isSignedIn || !isLoaded || expiringRef.current) {
+  // Wait for Clerk only if silent refresh cookie wasn't present (handles fresh login / SSO)
+  useEffect(() => {
+    if (status !== "checking_clerk" && status !== "unauthenticated") return;
+    if (!clerkLoaded) return;
+
+    if (!clerkSignedIn) {
+      if (status === "checking_clerk") {
+        setStatus("unauthenticated");
+      }
       return;
     }
 
+    const exchangeKey = clerkSessionId || "clerk-active";
+    if (clerkExchangedForRef.current === exchangeKey) {
+      if (status === "checking_clerk") {
+        setStatus("unauthenticated");
+      }
+      return;
+    }
+    clerkExchangedForRef.current = exchangeKey;
+
+    let cancelled = false;
+    const exchangeClerkSession = async () => {
+      try {
+        const clerkToken = await getToken();
+        if (!clerkToken) {
+          if (!cancelled) setStatus("unauthenticated");
+          return;
+        }
+        const res = await api.post(
+          "/auth/session",
+          {},
+          {
+            headers: {
+              Authorization: `Bearer ${clerkToken}`,
+              "X-Skip-App-Token": "1"
+            }
+          }
+        );
+        if (cancelled) return;
+        applyAuthenticatedPayload(res.data, { emitRefresh: true });
+      } catch {
+        if (!cancelled) setStatus("unauthenticated");
+      }
+    };
+
+    exchangeClerkSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [status, clerkLoaded, clerkSignedIn, clerkSessionId, getToken, applyAuthenticatedPayload]);
+
+  // Admin-only 20-minute idle tracker (with 60s countdown modal at minute 19)
+  // Riders deliberately have NO idle timer and stay logged in persistently.
+  const recordAdminActivity = useCallback(() => {
+    if (status !== "authenticated" || !isAdmin) return;
+    const now = Date.now();
+    const elapsed = now - lastActiveAtRef.current;
+
+    // Do not auto-dismiss the warning modal on stray mousemove — only via Stay Signed In or API/click
+    if (elapsed >= ADMIN_WARNING_AT_MS) {
+      return;
+    }
+
+    lastActiveAtRef.current = now;
+
+    if (now - lastActivityBroadcastRef.current >= ADMIN_ACTIVITY_BROADCAST_THROTTLE_MS) {
+      lastActivityBroadcastRef.current = now;
+      broadcast("ADMIN_ACTIVITY");
+    }
+
+    if (now - lastServerPingRef.current >= ADMIN_SERVER_PING_THROTTLE_MS && getAccessToken()) {
+      lastServerPingRef.current = now;
+      api.post("/auth/ping").catch(() => {});
+    }
+  }, [status, isAdmin, broadcast]);
+
+  useEffect(() => {
+    if (status === "authenticated" && isAdmin) {
+      setActivityHandler(recordAdminActivity);
+      return () => setActivityHandler(null);
+    }
+    setActivityHandler(null);
+    return undefined;
+  }, [status, isAdmin, recordAdminActivity]);
+
+  useEffect(() => {
+    if (status !== "authenticated" || !isAdmin) {
+      setIdleWarningOpen(false);
+      return undefined;
+    }
+
+    lastActiveAtRef.current = Date.now();
+
+    const evaluateIdle = () => {
+      const now = Date.now();
+      const elapsed = now - lastActiveAtRef.current;
+
+      if (elapsed >= ADMIN_IDLE_TIMEOUT_MS) {
+        setIdleWarningOpen(false);
+        setIdleSecondsLeft(0);
+        performLogout({ expired: true });
+        return;
+      }
+
+      if (elapsed >= ADMIN_WARNING_AT_MS) {
+        const remaining = Math.ceil((ADMIN_IDLE_TIMEOUT_MS - elapsed) / 1000);
+        setIdleWarningOpen(true);
+        setIdleSecondsLeft(Math.max(1, remaining));
+      } else {
+        setIdleWarningOpen(false);
+        setIdleSecondsLeft(60);
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        evaluateIdle();
+      }
+    };
+
+    const activityEvents = ["mousemove", "keydown", "click"];
+    activityEvents.forEach((evt) => {
+      window.addEventListener(evt, recordAdminActivity, { passive: true });
+    });
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    const intervalId = window.setInterval(evaluateIdle, IDLE_CHECK_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      activityEvents.forEach((evt) => {
+        window.removeEventListener(evt, recordAdminActivity);
+      });
+    };
+  }, [status, isAdmin, recordAdminActivity, performLogout]);
+
+  const handleStaySignedIn = useCallback(async () => {
+    setExtendingSession(true);
+    try {
+      const newToken = await refreshSessionToken({ extendActivity: true });
+      broadcast("SESSION_EXTENDED", { accessToken: newToken });
+      lastActiveAtRef.current = Date.now();
+      setIdleWarningOpen(false);
+      setIdleSecondsLeft(60);
+    } catch {
+      performLogout({ expired: true });
+    } finally {
+      setExtendingSession(false);
+    }
+  }, [refreshSessionToken, broadcast, performLogout]);
+
+  const refreshProfile = useCallback(async () => {
+    if (status !== "authenticated") return;
     setProfileLoading(true);
     try {
-      const response = await api.get("/auth/me");
-      const { user: mongoUser, isOnboarded: onboarded } = response.data || {};
-      setUser(mongoUser || null);
-      setIsOnboarded(Boolean(onboarded));
-      setIsAdmin(mongoUser?.role === "admin");
-
-      const trackingKey = sessionId || mongoUser?.clerkId || "signed-in";
-      if (!expiringRef.current && trackedSessionRef.current !== trackingKey) {
-        trackedSessionRef.current = trackingKey;
-        api.post("/auth/session-event").catch(() => {});
+      const res = await api.get("/auth/me");
+      const { user: mongoUser, isOnboarded: onboarded } = res.data || {};
+      if (mongoUser) {
+        setUser(mongoUser);
+        setIsOnboarded(Boolean(onboarded));
       }
     } catch {
-      setUser(null);
-      setIsOnboarded(false);
-      setIsAdmin(false);
+      // Errors handled by Axios 401 interceptor
     } finally {
       setProfileLoading(false);
     }
-  }, [isSignedIn, isLoaded, sessionId]);
-
-  useEffect(() => {
-    if (isLoaded && isSignedIn && !expiringRef.current) {
-      refreshProfile();
-    } else if (!isSignedIn) {
-      trackedSessionRef.current = null;
-      setUser(null);
-      setIsOnboarded(false);
-      setIsAdmin(false);
-    }
-  }, [isLoaded, isSignedIn, refreshProfile]);
+  }, [status]);
 
   const handleSignOut = useCallback(
-    async (...args) => {
-      api.post("/auth/logout").catch(() => {});
-      clearSessionStorageKeys();
-      trackedSessionRef.current = null;
-      return signOut(...args);
-    },
-    [signOut]
+    async () => performLogout({ expired: false, redirectTo: "/login" }),
+    [performLogout]
   );
+
+  // Treat 'checking_clerk' as loading to prevent login flicker
+  const effectiveStatus = status === "checking_clerk" ? "loading" : status;
 
   const value = {
     clerkUser,
     user,
-    isLoaded,
+    status: effectiveStatus,
+    sessionMeta,
+    isLoaded: effectiveStatus !== "loading",
     isSignedIn,
     isOnboarded,
     isAdmin,
     profileLoading,
     refreshProfile,
-    getToken,
-    signOut: handleSignOut
+    getToken: async () => getAccessToken() || getToken(),
+    signOut: handleSignOut,
+    idleWarningOpen,
+    idleSecondsLeft,
+    extendingSession,
+    staySignedIn: handleStaySignedIn,
+    logoutNow: handleSignOut
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

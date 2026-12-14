@@ -1,9 +1,10 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 
 import { useAuth } from "./context/AuthContext";
 import { useTheme } from "./context/ThemeContext";
+import AdminIdleModal from "./components/AdminIdleModal";
 import ClaimsPage from "./pages/ClaimsPage";
 import Dashboard from "./pages/Dashboard";
 import Landing from "./pages/Landing";
@@ -14,21 +15,38 @@ import Register from "./pages/Register";
 
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 
-const Loading = () => (
-  <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-[#0b0c0e]">
-    <div className="h-11 w-11 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-950 dark:border-white/10 dark:border-t-[#f97316]" />
+const AuthSkeleton = () => (
+  <div className="min-h-screen bg-zinc-50 px-5 py-6 dark:bg-[#0b0c0e]" aria-busy="true">
+    <div className="mx-auto max-w-7xl space-y-6">
+      <div className="flex h-12 items-center justify-between">
+        <div className="h-8 w-36 animate-pulse rounded-lg bg-zinc-200 dark:bg-zinc-800" />
+        <div className="h-8 w-28 animate-pulse rounded-lg bg-zinc-200 dark:bg-zinc-800" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="h-28 animate-pulse rounded-2xl bg-zinc-200/80 dark:bg-zinc-800/70" />
+        <div className="h-28 animate-pulse rounded-2xl bg-zinc-200/80 dark:bg-zinc-800/70" />
+        <div className="h-28 animate-pulse rounded-2xl bg-zinc-200/80 dark:bg-zinc-800/70" />
+      </div>
+      <div className="h-64 animate-pulse rounded-2xl bg-zinc-200/70 dark:bg-zinc-800/60" />
+    </div>
   </div>
 );
 
-const RiderRoute = ({ children }) => {
-  const { isLoaded, isSignedIn, isOnboarded, isAdmin, profileLoading } = useAuth();
+const buildRedirectToLogin = (location) => {
+  const pathAndQuery = `${location.pathname}${location.search}`;
+  return `/login?redirect=${encodeURIComponent(pathAndQuery)}`;
+};
 
-  if (!isLoaded || (isSignedIn && profileLoading && !isAdmin && !isOnboarded)) {
-    return <Loading />;
+const RiderRoute = ({ children }) => {
+  const location = useLocation();
+  const { status, isOnboarded, isAdmin } = useAuth();
+
+  if (status === "loading") {
+    return <AuthSkeleton />;
   }
 
-  if (!isSignedIn) {
-    return <Navigate to="/login" replace />;
+  if (status !== "authenticated") {
+    return <Navigate to={buildRedirectToLogin(location)} replace />;
   }
 
   if (isAdmin) {
@@ -43,14 +61,15 @@ const RiderRoute = ({ children }) => {
 };
 
 const AdminRoute = ({ children }) => {
-  const { isLoaded, isSignedIn, isAdmin, profileLoading } = useAuth();
+  const location = useLocation();
+  const { status, isAdmin } = useAuth();
 
-  if (!isLoaded || (isSignedIn && profileLoading)) {
-    return <Loading />;
+  if (status === "loading") {
+    return <AuthSkeleton />;
   }
 
-  if (!isSignedIn) {
-    return <Navigate to="/login" replace />;
+  if (status !== "authenticated") {
+    return <Navigate to={buildRedirectToLogin(location)} replace />;
   }
 
   if (!isAdmin) {
@@ -60,27 +79,19 @@ const AdminRoute = ({ children }) => {
   return children;
 };
 
-const App = () => {
-  const { isDark } = useTheme();
+const AppShell = () => {
+  const {
+    isAdmin,
+    status,
+    idleWarningOpen,
+    idleSecondsLeft,
+    extendingSession,
+    staySignedIn,
+    logoutNow
+  } = useAuth();
 
   return (
-    <BrowserRouter>
-      <Toaster
-        position="top-right"
-        toastOptions={{
-          style: isDark
-            ? {
-                background: "#0f172a",
-                color: "#f1f5f9",
-                border: "1px solid rgba(255,255,255,0.12)"
-              }
-            : {
-                background: "#ffffff",
-                color: "#0f172a",
-                border: "1px solid rgba(15,23,42,0.08)"
-              }
-        }}
-      />
+    <>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login/*" element={<Login />} />
@@ -114,7 +125,7 @@ const App = () => {
           path="/admin/*"
           element={
             <AdminRoute>
-              <Suspense fallback={<Loading />}>
+              <Suspense fallback={<AuthSkeleton />}>
                 <AdminDashboard />
               </Suspense>
             </AdminRoute>
@@ -122,6 +133,42 @@ const App = () => {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+
+      {status === "authenticated" && isAdmin && (
+        <AdminIdleModal
+          open={idleWarningOpen}
+          secondsLeft={idleSecondsLeft}
+          extending={extendingSession}
+          onStaySignedIn={staySignedIn}
+          onLogout={logoutNow}
+        />
+      )}
+    </>
+  );
+};
+
+const App = () => {
+  const { isDark } = useTheme();
+
+  return (
+    <BrowserRouter>
+      <Toaster
+        position="top-right"
+        toastOptions={{
+          style: isDark
+            ? {
+                background: "#0f172a",
+                color: "#f1f5f9",
+                border: "1px solid rgba(255,255,255,0.12)"
+              }
+            : {
+                background: "#ffffff",
+                color: "#0f172a",
+                border: "1px solid rgba(15,23,42,0.08)"
+              }
+        }}
+      />
+      <AppShell />
     </BrowserRouter>
   );
 };

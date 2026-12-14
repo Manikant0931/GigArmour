@@ -1,7 +1,17 @@
 const User = require("../models/User");
 const LoginLog = require("../models/LoginLog");
 const RiskProfile = require("../models/RiskProfile");
+const Session = require("../models/Session");
 const premiumEngine = require("../services/premiumEngine");
+const {
+  REFRESH_COOKIE_NAME,
+  createSessionRecord,
+  rotateRefreshSession,
+  revokeSessionByToken,
+  revokeSessionFamily,
+  getClearCookieOptions,
+  buildSessionMeta
+} = require("../services/sessionService");
 const { clerkClient, getAuth } = require("@clerk/express");
 const z = require("zod");
 
@@ -145,35 +155,144 @@ const authController = {
     }
   },
 
-  heartbeat: async (req, res) => {
+  createSession: async (req, res) => {
     try {
       const clerkId = req.clerkId;
-      const now = new Date();
-      await User.updateOne({ clerkId }, { $set: { lastActiveAt: now } });
+      const user = await ensureUserFromClerk(clerkId);
+      if (!user) {
+        return res.status(404).json({ message: "Unable to resolve user identity" });
+      }
+
+      const ipAddress = getClientIp(req);
+      const userAgent = req.headers["user-agent"] || null;
+
+      // Clear any previous session cookie family on re-login
+      const oldToken = req.cookies?.[REFRESH_COOKIE_NAME];
+      if (oldToken) {
+        await revokeSessionByToken(oldToken, "replaced_by_new_login").catch(() => {});
+      }
+
+      const { session, accessToken, rawRefreshToken, cookieOptions, expiresIn } =
+        await createSessionRecord({
+          user,
+          clerkId,
+          userAgent,
+          ipAddress
+        });
+
+      res.cookie(REFRESH_COOKIE_NAME, rawRefreshToken, cookieOptions);
+
       return res.status(200).json({
-        alive: true,
-        lastActiveAt: now.toISOString(),
-        timeoutMs: 5 * 60 * 1000
+        accessToken,
+        expiresIn,
+        user: user.toObject ? user.toObject() : user,
+        isOnboarded: Boolean(user.isOnboarded),
+        session: buildSessionMeta(session)
       });
     } catch (error) {
-      console.error("[Auth] heartbeat error:", error.message);
-      return res.status(500).json({ message: "Unable to update session activity" });
+      console.error("[Auth] createSession error:", error.message);
+      return res.status(500).json({ message: "Unable to create session" });
     }
+  },
+
+  refreshSession: async (req, res) => {
+    try {
+      const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
+      if (!rawRefreshToken) {
+        return res.status(401).json({
+          message: "No active session cookie",
+          code: "REFRESH_TOKEN_MISSING"
+        });
+      }
+
+      const ipAddress = getClientIp(req);
+      const userAgent = req.headers["user-agent"] || null;
+      const extendActivity = req.body?.extendActivity !== false;
+
+      const {
+        session,
+        user,
+        accessToken,
+        rawRefreshToken: nextToken,
+        cookieOptions,
+        expiresIn
+      } = await rotateRefreshSession({
+        rawRefreshToken,
+        userAgent,
+        ipAddress,
+        extendActivity
+      });
+
+      res.cookie(REFRESH_COOKIE_NAME, nextToken, cookieOptions);
+
+      return res.status(200).json({
+        accessToken,
+        expiresIn,
+        user: user.toObject ? user.toObject() : user,
+        isOnboarded: Boolean(user.isOnboarded),
+        session: buildSessionMeta(session)
+      });
+    } catch (error) {
+      res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
+      const status = error.statusCode || 401;
+      return res.status(status).json({
+        message: error.message || "Session expired",
+        code: error.code || "SESSION_EXPIRED"
+      });
+    }
+  },
+
+  pingSession: async (req, res) => {
+    try {
+      const now = new Date();
+      if (req.session?._id) {
+        await Session.updateOne(
+          { _id: req.session._id, revokedAt: null },
+          { $set: { lastActivityAt: now } }
+        );
+      }
+      if (req.user?._id) {
+        await User.updateOne({ _id: req.user._id }, { $set: { lastActiveAt: now } });
+      } else if (req.clerkId) {
+        await User.updateOne({ clerkId: req.clerkId }, { $set: { lastActiveAt: now } });
+      }
+      return res.status(200).json({
+        alive: true,
+        lastActivityAt: now.toISOString(),
+        session: req.session ? buildSessionMeta(req.session) : null
+      });
+    } catch (error) {
+      console.error("[Auth] pingSession error:", error.message);
+      return res.status(500).json({ message: "Unable to extend session" });
+    }
+  },
+
+  heartbeat: async (req, res) => {
+    return authController.pingSession(req, res);
   },
 
   logout: async (req, res) => {
     try {
+      const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
+      if (rawRefreshToken) {
+        await revokeSessionByToken(rawRefreshToken, "logout").catch(() => {});
+      }
+      if (req.session?.familyId) {
+        await revokeSessionFamily(req.session.familyId, "logout").catch(() => {});
+      }
       const { userId, sessionId } = getAuth(req);
       if (userId && sessionId) {
         await User.updateOne(
           { clerkId: userId },
           { $set: { revokedSessionId: sessionId } }
-        );
+        ).catch(() => {});
       }
-      return res.status(200).json({ revoked: Boolean(userId && sessionId) });
+      res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
+      return res.status(200).json({ loggedOut: true });
     } catch (error) {
       console.error("[Auth] logout error:", error.message);
-      return res.status(500).json({ message: "Unable to revoke session" });
+      res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
+      return res.status(200).json({ loggedOut: true });
     }
   },
 

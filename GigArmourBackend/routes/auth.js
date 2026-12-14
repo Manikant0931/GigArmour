@@ -1,13 +1,18 @@
 const express = require("express");
 const authController = require("../controllers/authController");
-const { requireClerkSession } = require("../middleware/auth");
+const { requireClerkIdentity, requireClerkSession } = require("../middleware/auth");
 
 const router = express.Router();
 
-// Clerk-based auth endpoints
-router.get("/me", requireClerkSession, authController.me);
+// Role-based session lifecycle (15m in-memory Access JWT + HttpOnly rotating refresh cookie)
+router.post("/session", requireClerkIdentity, authController.createSession);
+router.post("/refresh", authController.refreshSession);
+router.post("/ping", requireClerkSession, authController.pingSession);
 router.post("/heartbeat", requireClerkSession, authController.heartbeat);
 router.post("/logout", authController.logout);
+
+// Existing Clerk/App-JWT auth endpoints
+router.get("/me", requireClerkSession, authController.me);
 router.post("/session-event", requireClerkSession, authController.trackSessionEvent);
 router.post("/onboarding", requireClerkSession, authController.onboarding);
 router.put("/profile", requireClerkSession, authController.updateProfile);

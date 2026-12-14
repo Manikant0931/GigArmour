@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const cookieParser = require("cookie-parser");
 const cron = require("node-cron");
 const helmet = require("helmet");
 const mongoose = require("mongoose");
@@ -75,6 +76,7 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
+app.use(cookieParser());
 app.use(express.json({ limit: "3mb" }));
 
 // Ensure DB connection & seed migration once per serverless cold start

@@ -1,20 +1,31 @@
 import { useEffect, useState } from "react";
 import { SignIn } from "@clerk/react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Clock } from "lucide-react";
 
 import api from "../api/axios";
+import { useAuth } from "../context/AuthContext";
 import BrandLogo from "../components/BrandLogo";
 import ThemeToggle from "../components/ThemeToggle";
 
+const getSafeRedirect = (rawRedirect) => {
+  if (!rawRedirect || typeof rawRedirect !== "string") return null;
+  if (!rawRedirect.startsWith("/") || rawRedirect.startsWith("//")) return null;
+  if (rawRedirect.startsWith("/login") || rawRedirect.startsWith("/register")) return null;
+  return rawRedirect;
+};
+
 const Login = () => {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { status, isAdmin, isOnboarded } = useAuth();
+  const redirectTarget = getSafeRedirect(searchParams.get("redirect"));
   const reason = searchParams.get("reason");
   const sessionExpiredMessage =
-    reason === "browser_closed"
-      ? "Your session expired when the browser was closed. Please sign in again."
-      : reason === "session_expired"
-        ? "Your session expired after 5 minutes away from the website. Please sign in again."
+    reason === "expired" || reason === "session_expired"
+      ? "Your session expired for security. Sign in to continue where you left off."
+      : reason === "browser_closed"
+        ? "Your session expired when the browser was closed. Please sign in again."
         : null;
   const [platforms, setPlatforms] = useState([]);
 
@@ -24,6 +35,21 @@ const Login = () => {
       .then((res) => setPlatforms(res.data?.platforms || []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    if (redirectTarget) {
+      navigate(redirectTarget, { replace: true });
+      return;
+    }
+    if (isAdmin) {
+      navigate("/admin", { replace: true });
+    } else if (isOnboarded) {
+      navigate("/dashboard", { replace: true });
+    } else {
+      navigate("/onboarding", { replace: true });
+    }
+  }, [status, isAdmin, isOnboarded, redirectTarget, navigate]);
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
@@ -72,8 +98,8 @@ const Login = () => {
         </Link>
         <div className="w-full max-w-md space-y-4">
           {sessionExpiredMessage && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-              <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
               <span>{sessionExpiredMessage}</span>
             </div>
           )}
@@ -81,7 +107,7 @@ const Login = () => {
             routing="path"
             path="/login"
             signUpUrl="/register"
-            fallbackRedirectUrl="/dashboard"
+            fallbackRedirectUrl={redirectTarget || "/dashboard"}
           />
         </div>
       </div>

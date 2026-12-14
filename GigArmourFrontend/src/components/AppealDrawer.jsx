@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { X, ShieldAlert } from "lucide-react";
+import { useFormDraft } from "../hooks/useFormDraft";
 
 const AppealDrawer = ({ claim, onClose, onSubmit }) => {
-  const [reason, setReason] = useState("");
-  const [evidenceNotes, setEvidenceNotes] = useState("");
+  const [draft, setDraft, clearDraft] = useFormDraft(
+    `claim-appeal:${claim?._id || "unknown"}`,
+    { reason: "", evidenceNotes: "" }
+  );
+  const reason = draft?.reason || "";
+  const evidenceNotes = draft?.evidenceNotes || "";
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
@@ -29,8 +34,7 @@ const AppealDrawer = ({ claim, onClose, onSubmit }) => {
         reason: trimmed,
         evidenceNotes: evidenceNotes.trim() || undefined
       });
-      setReason("");
-      setEvidenceNotes("");
+      clearDraft();
       onClose();
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || "Appeal submission failed.";
@@ -129,7 +133,8 @@ const AppealDrawer = ({ claim, onClose, onSubmit }) => {
               <textarea
                 value={reason}
                 onChange={(e) => {
-                  setReason(e.target.value);
+                  const val = e.target.value;
+                  setDraft((prev) => ({ ...prev, reason: val }));
                   if (submitError) setSubmitError("");
                 }}
                 rows={4}
@@ -154,7 +159,10 @@ const AppealDrawer = ({ claim, onClose, onSubmit }) => {
               </label>
               <textarea
                 value={evidenceNotes}
-                onChange={(e) => setEvidenceNotes(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDraft((prev) => ({ ...prev, evidenceNotes: val }));
+                }}
                 rows={3}
                 className="input-premium resize-none"
                 placeholder="e.g., delivery zone, platform app activity, weather conditions..."

@@ -4,6 +4,7 @@ import {
   useMemo,
   useState
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   Area,
@@ -105,7 +106,11 @@ const downloadCsv = (filename, headers, rows) => {
 };
 
 const AdminDashboard = () => {
-  const [activeTab, setActiveTab] = useState("analytics");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const readParam = (key, fallback) => searchParams.get(key) ?? fallback;
+  const readPageParam = (key) => Math.max(1, parseInt(searchParams.get(key) || "1", 10) || 1);
+
+  const [activeTab, setActiveTab] = useState(() => readParam("tab", "analytics"));
   const [overview, setOverview] = useState(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [triggerMap, setTriggerMap] = useState({});
@@ -114,18 +119,23 @@ const AdminDashboard = () => {
 
   // Claims tab state
   const [claims, setClaims] = useState([]);
-  const [claimsPagination, setClaimsPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 0 });
+  const [claimsPagination, setClaimsPagination] = useState(() => ({
+    page: readPageParam("c_page"),
+    limit: 15,
+    total: 0,
+    totalPages: 0
+  }));
   const [claimsLoading, setClaimsLoading] = useState(false);
   const [claimsError, setClaimsError] = useState(null);
-  const [filters, setFilters] = useState({
-    search: "",
-    status: "all",
-    triggerType: "all",
-    city: "",
-    riskBand: "all",
-    appealedOnly: "",
-    sortBy: "newest"
-  });
+  const [filters, setFilters] = useState(() => ({
+    search: readParam("c_q", ""),
+    status: readParam("c_status", "all"),
+    triggerType: readParam("c_trigger", "all"),
+    city: readParam("c_city", ""),
+    riskBand: readParam("c_risk", "all"),
+    appealedOnly: readParam("c_appealed", ""),
+    sortBy: readParam("c_sort", "newest")
+  }));
   const [actionLoading, setActionLoading] = useState(new Set());
   const [selectedClaimIds, setSelectedClaimIds] = useState(new Set());
   const [bulkNote, setBulkNote] = useState("");
@@ -133,35 +143,107 @@ const AdminDashboard = () => {
 
   // Users tab state
   const [users, setUsers] = useState([]);
-  const [usersPagination, setUsersPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 0 });
+  const [usersPagination, setUsersPagination] = useState(() => ({
+    page: readPageParam("u_page"),
+    limit: 25,
+    total: 0,
+    totalPages: 0
+  }));
   const [usersLoading, setUsersLoading] = useState(false);
-  const [userFilters, setUserFilters] = useState({
-    search: "",
-    role: "all",
-    onboarding: "all",
-    platform: "all",
-    city: "",
-    hasActivePolicy: "all",
-    sortBy: "last_login"
-  });
+  const [userFilters, setUserFilters] = useState(() => ({
+    search: readParam("u_q", ""),
+    role: readParam("u_role", "all"),
+    onboarding: readParam("u_onboard", "all"),
+    platform: readParam("u_platform", "all"),
+    city: readParam("u_city", ""),
+    hasActivePolicy: readParam("u_policy", "all"),
+    sortBy: readParam("u_sort", "last_login")
+  }));
   const [inspectUserId, setInspectUserId] = useState(null);
 
   // Logins tab state
   const [loginLogs, setLoginLogs] = useState([]);
-  const [loginPagination, setLoginPagination] = useState({ page: 1, limit: 30, total: 0, totalPages: 0 });
+  const [loginPagination, setLoginPagination] = useState(() => ({
+    page: readPageParam("l_page"),
+    limit: 30,
+    total: 0,
+    totalPages: 0
+  }));
   const [loginLoading, setLoginLoading] = useState(false);
-  const [loginFilters, setLoginFilters] = useState({ search: "", role: "all" });
+  const [loginFilters, setLoginFilters] = useState(() => ({
+    search: readParam("l_q", ""),
+    role: readParam("l_role", "all")
+  }));
 
   // Policies & Razorpay Payments tab state
   const [policies, setPolicies] = useState([]);
   const [policySummary, setPolicySummary] = useState(null);
-  const [policiesPagination, setPoliciesPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 0 });
+  const [policiesPagination, setPoliciesPagination] = useState(() => ({
+    page: readPageParam("p_page"),
+    limit: 25,
+    total: 0,
+    totalPages: 0
+  }));
   const [policiesLoading, setPoliciesLoading] = useState(false);
-  const [policyFilters, setPolicyFilters] = useState({ search: "", plan: "all", status: "all" });
+  const [policyFilters, setPolicyFilters] = useState(() => ({
+    search: readParam("p_q", ""),
+    plan: readParam("p_plan", "all"),
+    status: readParam("p_status", "all")
+  }));
 
   // Audit logs tab state
   const [auditLogs, setAuditLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
+
+  // Sync tab, filters, and pagination to URL search params so F5 preserves the exact view
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (activeTab && activeTab !== "analytics") next.set("tab", activeTab);
+    if (filters.search) next.set("c_q", filters.search);
+    if (filters.status !== "all") next.set("c_status", filters.status);
+    if (filters.triggerType !== "all") next.set("c_trigger", filters.triggerType);
+    if (filters.city) next.set("c_city", filters.city);
+    if (filters.riskBand !== "all") next.set("c_risk", filters.riskBand);
+    if (filters.appealedOnly) next.set("c_appealed", filters.appealedOnly);
+    if (filters.sortBy !== "newest") next.set("c_sort", filters.sortBy);
+    if (claimsPagination.page > 1) next.set("c_page", String(claimsPagination.page));
+
+    if (userFilters.search) next.set("u_q", userFilters.search);
+    if (userFilters.role !== "all") next.set("u_role", userFilters.role);
+    if (userFilters.onboarding !== "all") next.set("u_onboard", userFilters.onboarding);
+    if (userFilters.platform !== "all") next.set("u_platform", userFilters.platform);
+    if (userFilters.city) next.set("u_city", userFilters.city);
+    if (userFilters.hasActivePolicy !== "all") next.set("u_policy", userFilters.hasActivePolicy);
+    if (userFilters.sortBy !== "last_login") next.set("u_sort", userFilters.sortBy);
+    if (usersPagination.page > 1) next.set("u_page", String(usersPagination.page));
+
+    if (loginFilters.search) next.set("l_q", loginFilters.search);
+    if (loginFilters.role !== "all") next.set("l_role", loginFilters.role);
+    if (loginPagination.page > 1) next.set("l_page", String(loginPagination.page));
+
+    if (policyFilters.search) next.set("p_q", policyFilters.search);
+    if (policyFilters.plan !== "all") next.set("p_plan", policyFilters.plan);
+    if (policyFilters.status !== "all") next.set("p_status", policyFilters.status);
+    if (policiesPagination.page > 1) next.set("p_page", String(policiesPagination.page));
+
+    const nextStr = next.toString();
+    const curStr = searchParams.toString();
+    if (nextStr !== curStr) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [
+    activeTab,
+    filters,
+    claimsPagination.page,
+    userFilters,
+    usersPagination.page,
+    loginFilters,
+    loginPagination.page,
+    policyFilters,
+    policiesPagination.page,
+    searchParams,
+    setSearchParams
+  ]);
 
   const fetchOverview = useCallback(async () => {
     setOverviewLoading(true);
