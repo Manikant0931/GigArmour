@@ -135,7 +135,7 @@
 }
 
 .animate-command-title {
-  animation: command-title-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: command-title-in 2.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-command-accent {
@@ -144,12 +144,12 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: command-shimmer 4.5s ease-in-out infinite;
+  animation: command-shimmer 12s ease-in-out infinite;
 }
 
 .animate-command-line {
   transform-origin: left center;
-  animation: command-line-grow 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+  animation: command-line-grow 2.4s cubic-bezier(0.16, 1, 0.3, 1) 0.4s both;
 }
 
 @media (prefers-reduced-motion: reduce) {
