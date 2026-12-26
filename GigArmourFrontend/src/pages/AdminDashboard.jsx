@@ -1025,15 +1025,17 @@ const AdminDashboard = () => {
                               )}
                               {u.role}
                             </span>
-                            <div>
-                              <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                                u.isOnboarded
-                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-                                  : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
-                              }`}>
-                                {u.isOnboarded ? "Onboarded" : "Pending"}
-                              </span>
-                            </div>
+                            {u.role !== "admin" && (
+                              <div>
+                                <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                  u.isOnboarded
+                                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                    : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                                }`}>
+                                  {u.isOnboarded ? "Onboarded" : "Pending"}
+                                </span>
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3.5">
                             <p className="font-medium text-zinc-900 dark:text-zinc-100">
@@ -1045,20 +1047,28 @@ const AdminDashboard = () => {
                             {u.lastLoginIp && <p className="font-mono text-[10px] text-zinc-400">{u.lastLoginIp}</p>}
                           </td>
                           <td className="px-4 py-3.5">
-                            <p className="font-medium text-zinc-900 dark:text-zinc-100">
-                              {u.platform || "—"}
-                            </p>
-                            <p className="text-[11px] text-zinc-500">
-                              {u.city || "—"}{u.pincode ? ` · ${u.pincode}` : ""}
-                            </p>
-                            {(u.averageDailyDeliveries || u.workHoursPerDay) && (
-                              <p className="text-[10px] text-zinc-400">
-                                {u.averageDailyDeliveries || 0}/day · {u.workHoursPerDay || 0}h
-                              </p>
+                            {u.role === "admin" ? (
+                              <span className="text-zinc-400">---</span>
+                            ) : (
+                              <>
+                                <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                                  {u.platform || "—"}
+                                </p>
+                                <p className="text-[11px] text-zinc-500">
+                                  {u.city || "—"}{u.pincode ? ` · ${u.pincode}` : ""}
+                                </p>
+                                {(u.averageDailyDeliveries || u.workHoursPerDay) && (
+                                  <p className="text-[10px] text-zinc-400">
+                                    {u.averageDailyDeliveries || 0}/day · {u.workHoursPerDay || 0}h
+                                  </p>
+                                )}
+                              </>
                             )}
                           </td>
                           <td className="px-4 py-3.5">
-                            {u.riskProfile ? (
+                            {u.role === "admin" ? (
+                              <span className="text-zinc-400">---</span>
+                            ) : u.riskProfile ? (
                               <div>
                                 <p className="tabular-nums font-bold text-zinc-950 dark:text-white">
                                   {u.riskProfile.riskScore}/100
@@ -1070,27 +1080,39 @@ const AdminDashboard = () => {
                             )}
                           </td>
                           <td className="px-4 py-3.5">
-                            {u.activePolicy ? (
-                              <span className="inline-flex rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#c2410c] dark:bg-[#ea580c]/15 dark:text-[#fb923c]">
-                                {u.activePolicy.plan} active
-                              </span>
+                            {u.role === "admin" ? (
+                              <span className="text-zinc-400">---</span>
                             ) : (
-                              <span className="text-[11px] text-zinc-400">No active plan</span>
+                              <>
+                                {u.activePolicy ? (
+                                  <span className="inline-flex rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#c2410c] dark:bg-[#ea580c]/15 dark:text-[#fb923c]">
+                                    {u.activePolicy.plan} active
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-zinc-400">No active plan</span>
+                                )}
+                                <p className="tabular-nums mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+                                  ₹{u.stats?.totalPremiumPaid || 0} ({u.stats?.totalPolicies || 0})
+                                </p>
+                              </>
                             )}
-                            <p className="tabular-nums mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
-                              ₹{u.stats?.totalPremiumPaid || 0} ({u.stats?.totalPolicies || 0})
-                            </p>
                           </td>
                           <td className="px-4 py-3.5">
-                            <p className="tabular-nums font-semibold text-zinc-900 dark:text-zinc-100">
-                              {u.stats?.totalClaims || 0} claims
-                            </p>
-                            <p className="tabular-nums text-[11px] text-zinc-500">
-                              ₹{u.stats?.totalPaidOut || 0} paid
-                            </p>
-                            <p className="text-[10px] text-zinc-400">
-                              {u.upiId || u.bankDetails ? "Payout set" : "No UPI/Bank"}
-                            </p>
+                            {u.role === "admin" ? (
+                              <span className="text-zinc-400">---</span>
+                            ) : (
+                              <>
+                                <p className="tabular-nums font-semibold text-zinc-900 dark:text-zinc-100">
+                                  {u.stats?.totalClaims || 0} claims
+                                </p>
+                                <p className="tabular-nums text-[11px] text-zinc-500">
+                                  ₹{u.stats?.totalPaidOut || 0} paid
+                                </p>
+                                <p className="text-[10px] text-zinc-400">
+                                  {u.upiId || u.bankDetails ? "Payout set" : "No UPI/Bank"}
+                                </p>
+                              </>
+                            )}
                           </td>
                           <td className="px-4 py-3.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
