@@ -559,18 +559,10 @@ const AdminDashboard = () => {
       <Navbar />
       <main className="mx-auto w-full max-w-7xl space-y-6 px-5 py-8 sm:px-6">
         {/* Header */}
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#c2410c] dark:text-[#fb923c]">
-              Admin-Only Operations Console
-            </p>
-            <h1 className="mt-1 text-2xl font-bold text-zinc-950 dark:text-white sm:text-3xl">
-              GigArmour Command Center
-            </h1>
-            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
-              Complete rider analytics, user directory, login telemetry, plan payments, and manual claim payouts.
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+          <h1 className="text-2xl font-bold text-zinc-950 dark:text-white">
+            Admin Dashboard
+          </h1>
           <div className="flex items-center gap-2.5">
             {activeTab === "users" && (
               <button type="button" onClick={handleExportUsersCsv} className="btn-secondary">

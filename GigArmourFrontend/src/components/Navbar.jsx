@@ -26,25 +26,17 @@ const Navbar = () => {
             <BrandLogo />
           </NavLink>
 
-          {isSignedIn && (
+          {isSignedIn && !isAdmin && (
             <nav className="hidden items-center gap-1 md:flex">
-              {isAdmin ? (
-                <NavLink to="/admin" className={navLinkClass}>
-                  Admin Console
-                </NavLink>
-              ) : (
-                <>
-                  <NavLink to="/dashboard" className={navLinkClass}>
-                    Dashboard
-                  </NavLink>
-                  <NavLink to="/policy" className={navLinkClass}>
-                    Plans &amp; Policy
-                  </NavLink>
-                  <NavLink to="/claims" className={navLinkClass}>
-                    Claims
-                  </NavLink>
-                </>
-              )}
+              <NavLink to="/dashboard" className={navLinkClass}>
+                Dashboard
+              </NavLink>
+              <NavLink to="/policy" className={navLinkClass}>
+                Plans &amp; Policy
+              </NavLink>
+              <NavLink to="/claims" className={navLinkClass}>
+                Claims
+              </NavLink>
             </nav>
           )}
         </div>
@@ -63,19 +55,10 @@ const Navbar = () => {
                   {isAdmin ? "Administrator" : user?.platform || displayEmail}
                 </p>
               </div>
-              {user?.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={displayName}
-                  className="h-9 w-9 rounded-full object-cover ring-1 ring-zinc-300 dark:ring-zinc-700"
-                />
-              ) : null}
               <UserButton
                 appearance={{
                   elements: {
-                    avatarBox: user?.avatarUrl
-                      ? "h-7 w-7 opacity-80 hover:opacity-100"
-                      : "h-9 w-9 ring-1 ring-zinc-300 dark:ring-zinc-700"
+                    avatarBox: "h-9 w-9 ring-1 ring-zinc-300 dark:ring-zinc-700"
                   }
                 }}
               />
@@ -89,25 +72,17 @@ const Navbar = () => {
       </div>
 
       {/* Compact mobile navigation row */}
-      {isSignedIn && (
+      {isSignedIn && !isAdmin && (
         <nav className="flex items-center gap-1 overflow-x-auto border-t border-zinc-100 px-4 py-2 dark:border-zinc-800 md:hidden">
-          {isAdmin ? (
-            <NavLink to="/admin" className={navLinkClass}>
-              Admin Console
-            </NavLink>
-          ) : (
-            <>
-              <NavLink to="/dashboard" className={navLinkClass}>
-                Dashboard
-              </NavLink>
-              <NavLink to="/policy" className={navLinkClass}>
-                Plans &amp; Policy
-              </NavLink>
-              <NavLink to="/claims" className={navLinkClass}>
-                Claims
-              </NavLink>
-            </>
-          )}
+          <NavLink to="/dashboard" className={navLinkClass}>
+            Dashboard
+          </NavLink>
+          <NavLink to="/policy" className={navLinkClass}>
+            Plans &amp; Policy
+          </NavLink>
+          <NavLink to="/claims" className={navLinkClass}>
+            Claims
+          </NavLink>
         </nav>
       )}
     </header>
