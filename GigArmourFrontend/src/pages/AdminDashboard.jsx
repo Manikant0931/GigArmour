@@ -25,6 +25,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Bike,
   CheckCircle2,
   CheckSquare,
   Clock,
@@ -36,7 +37,6 @@ import {
   LogIn,
   RefreshCw,
   Search,
-  Shield,
   ShieldCheck,
   TrendingUp,
   Users,
@@ -559,10 +559,14 @@ const AdminDashboard = () => {
       <Navbar />
       <main className="mx-auto w-full max-w-7xl space-y-6 px-5 py-8 sm:px-6">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4 dark:border-zinc-800">
-          <h1 className="text-2xl font-bold text-zinc-950 dark:text-white">
-            Admin Dashboard
-          </h1>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
+          <div className="animate-command-title">
+            <h1 className="text-3xl font-extrabold tracking-tight text-zinc-950 dark:text-white sm:text-4xl lg:text-[2.6rem]">
+              GigArmour{" "}
+              <span className="animate-command-accent">Command Center</span>
+            </h1>
+            <div className="animate-command-line mt-2 h-1 w-20 rounded-full bg-gradient-to-r from-[#ea580c] to-[#fb923c]" />
+          </div>
           <div className="flex items-center gap-2.5">
             {activeTab === "users" && (
               <button type="button" onClick={handleExportUsersCsv} className="btn-secondary">
@@ -1014,7 +1018,11 @@ const AdminDashboard = () => {
                                 ? "bg-zinc-900 text-white dark:bg-[#ea580c]/20 dark:text-[#fb923c]"
                                 : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
                             }`}>
-                              <Shield className="h-3 w-3" />
+                              {u.role === "admin" ? (
+                                <ShieldCheck className="h-3 w-3" />
+                              ) : (
+                                <Bike className="h-3 w-3" />
+                              )}
                               {u.role}
                             </span>
                             <div>

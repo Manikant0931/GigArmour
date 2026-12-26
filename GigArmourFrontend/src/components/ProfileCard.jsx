@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import {
+  Bike,
   Briefcase,
   Building2,
   Camera,
@@ -10,7 +11,7 @@ import {
   Mail,
   MapPin,
   Phone,
-  Shield,
+  ShieldCheck,
   Smartphone,
   Wallet,
   X
@@ -96,7 +97,11 @@ const ProfileCard = ({ profileUser, onProfileUpdated }) => {
                       : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
                   }`}
                 >
-                  <Shield className="h-3 w-3" />
+                  {role === "admin" ? (
+                    <ShieldCheck className="h-3 w-3" />
+                  ) : (
+                    <Bike className="h-3 w-3" />
+                  )}
                   {role}
                 </span>
                 <button

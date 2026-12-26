@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import {
   Activity,
+  Bike,
   Briefcase,
   CheckCircle2,
   Clock,
@@ -16,6 +17,7 @@ import {
   Monitor,
   Phone,
   Shield,
+  ShieldCheck,
   Wallet,
   X
 } from "lucide-react";
@@ -136,7 +138,11 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
                           : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
                       }`}
                     >
-                      <Shield className="h-3 w-3" />
+                      {u.role === "admin" ? (
+                        <ShieldCheck className="h-3 w-3" />
+                      ) : (
+                        <Bike className="h-3 w-3" />
+                      )}
                       {u.role}
                     </span>
                     <span
