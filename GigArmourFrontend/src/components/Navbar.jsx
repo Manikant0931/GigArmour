@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { UserButton } from "@clerk/react";
+import { LogOut } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
 import BrandLogo from "./BrandLogo";
@@ -13,10 +15,20 @@ const navLinkClass = ({ isActive }) =>
   }`;
 
 const Navbar = () => {
-  const { isSignedIn, isAdmin, user, clerkUser } = useAuth();
+  const { isSignedIn, isAdmin, user, clerkUser, signOut } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
   const displayName = user?.name || clerkUser?.fullName || clerkUser?.firstName || "Account";
   const displayEmail =
     user?.email || clerkUser?.primaryEmailAddress?.emailAddress || "";
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur-sm dark:border-zinc-800 dark:bg-[#0b0c0e]/95">
@@ -62,6 +74,18 @@ const Navbar = () => {
                   }
                 }}
               />
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                title="Sign out and close session"
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">
+                  {signingOut ? "Signing out..." : "Sign out"}
+                </span>
+              </button>
             </>
           ) : (
             <NavLink to="/register" className="btn-primary px-4 py-2 text-sm">

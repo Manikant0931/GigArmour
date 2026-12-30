@@ -19,6 +19,24 @@ export const ADMIN_WARNING_AT_MS = ADMIN_IDLE_TIMEOUT_MS - ADMIN_WARNING_LEAD_MS
 const ADMIN_ACTIVITY_BROADCAST_THROTTLE_MS = 15 * 1000;
 const ADMIN_SERVER_PING_THROTTLE_MS = 60 * 1000;
 const IDLE_CHECK_INTERVAL_MS = 1000;
+const SIGNED_OUT_FLAG_KEY = "gigarmour_signed_out";
+
+const readSignedOutFlag = () => {
+  try {
+    return localStorage.getItem(SIGNED_OUT_FLAG_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const writeSignedOutFlag = (signedOut) => {
+  try {
+    if (signedOut) localStorage.setItem(SIGNED_OUT_FLAG_KEY, "1");
+    else localStorage.removeItem(SIGNED_OUT_FLAG_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+};
 
 const EXPIRY_TOAST_MESSAGE =
   "Your session expired for security. Sign in to continue where you left off.";
@@ -66,6 +84,7 @@ export const AuthProvider = ({ children }) => {
   const loggingOutRef = useRef(false);
   const sessionEventSentRef = useRef(null);
   const clerkExchangedForRef = useRef(null);
+  const prevClerkSignedInRef = useRef(null);
 
   const isAdmin = user?.role === "admin";
   const isSignedIn = status === "authenticated";
@@ -83,6 +102,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const applyAuthenticatedPayload = useCallback((data, { emitRefresh = false } = {}) => {
+    writeSignedOutFlag(false);
     if (data?.accessToken) {
       setAccessToken(data.accessToken);
       if (emitRefresh) {
@@ -124,9 +144,16 @@ export const AuthProvider = ({ children }) => {
       if (loggingOutRef.current) return;
       loggingOutRef.current = true;
 
+      // Prevent any automatic silent refresh / auto-login until the user signs in again
+      writeSignedOutFlag(true);
+
       if (!fromBroadcast) {
         broadcast("LOGOUT", { expired });
-        api.post("/auth/logout").catch(() => {});
+        try {
+          await api.post("/auth/logout");
+        } catch {
+          // Best-effort server revocation
+        }
       }
 
       clearLocalAuthState();
@@ -236,10 +263,15 @@ export const AuthProvider = ({ children }) => {
     };
   }, [refreshSessionToken, performLogout]);
 
-  // Zero-flicker boot: run POST /api/auth/refresh ONCE on mount
+  // Zero-flicker boot: run POST /api/auth/refresh ONCE on mount (unless explicitly signed out)
   useEffect(() => {
     if (bootedRef.current) return;
     bootedRef.current = true;
+
+    if (readSignedOutFlag()) {
+      setStatus("unauthenticated");
+      return;
+    }
 
     let cancelled = false;
     const hydrate = async () => {
@@ -261,12 +293,44 @@ export const AuthProvider = ({ children }) => {
     };
   }, [applyAuthenticatedPayload]);
 
-  // Wait for Clerk only if silent refresh cookie wasn't present (handles fresh login / SSO)
+  // Exchange Clerk session ONLY when the user has not explicitly signed out
+  // (or when they actively complete a new sign-in on /login or /register)
   useEffect(() => {
-    if (status !== "checking_clerk" && status !== "unauthenticated") return;
     if (!clerkLoaded) return;
 
+    const wasSignedIn = prevClerkSignedInRef.current;
+    prevClerkSignedInRef.current = clerkSignedIn;
+    const clerkJustSignedIn = wasSignedIn === false && clerkSignedIn === true;
+    const clerkJustSignedOut = wasSignedIn === true && clerkSignedIn === false;
+    const onAuthCallback =
+      window.location.pathname.startsWith("/login/sso-callback") ||
+      window.location.pathname.startsWith("/register/sso-callback");
+
+    if (clerkJustSignedOut && status === "authenticated" && !loggingOutRef.current) {
+      performLogout({ expired: false, redirectTo: "/login" });
+      return;
+    }
+
+    if (clerkJustSignedIn || onAuthCallback) {
+      writeSignedOutFlag(false);
+    }
+
+    if (status !== "checking_clerk" && status !== "unauthenticated") return;
+    if (loggingOutRef.current) return;
+
     if (!clerkSignedIn) {
+      // Once Clerk confirms signed out, clear guard so a future login proceeds normally
+      if (readSignedOutFlag()) {
+        writeSignedOutFlag(false);
+      }
+      if (status === "checking_clerk") {
+        setStatus("unauthenticated");
+      }
+      return;
+    }
+
+    // Never silently re-login if the user explicitly signed out
+    if (readSignedOutFlag()) {
       if (status === "checking_clerk") {
         setStatus("unauthenticated");
       }
@@ -311,7 +375,7 @@ export const AuthProvider = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [status, clerkLoaded, clerkSignedIn, clerkSessionId, getToken, applyAuthenticatedPayload]);
+  }, [status, clerkLoaded, clerkSignedIn, clerkSessionId, getToken, applyAuthenticatedPayload, performLogout]);
 
   // Admin-only 20-minute idle tracker (with 60s countdown modal at minute 19)
   // Riders deliberately have NO idle timer and stay logged in persistently.
