@@ -4,7 +4,7 @@
 
 **AI-powered parametric insurance protecting India's gig delivery workers from income loss due to extreme weather and pollution.**
 
-[![Live Demo](https://img.shields.io/badge/LIVE-gigarmour.vercel.app-10b981?style=for-the-badge&logo=vercel&logoColor=white)](https://gigarmour.vercel.app/) [![License: MIT](https://img.shields.io/badge/License-MIT-27272a?style=for-the-badge)](LICENSE) [![Status](https://img.shields.io/badge/Status-Under%20Development-f59e0b?style=for-the-badge)](#roadmap--status)
+[![Live Demo](https://img.shields.io/badge/LIVE-gigarmour.vercel.app-10b981?style=for-the-badge&logo=vercel&logoColor=white)](https://gigarmour.vercel.app/) 
 
 <br/>
 
@@ -296,7 +296,7 @@ cd frontend && npm test
 
 ## Roadmap & Status
 
-* **Phase 1 — Foundation *(Current)*:** Problem validation, architecture, parametric trigger rules, anti-spoofing design, project scaffold.
+* **Phase 1 — Foundation :** Problem validation, architecture, parametric trigger rules, anti-spoofing design, project scaffold.
 * **Phase 2 — Core Platform:** Auth, rider/plan APIs, MongoDB, Tomorrow.io & OpenWeatherMap integrations, trigger engine, Fraud Layers 1 & 2.
 * **Phase 3 — Intelligence & Demo:** AI risk scoring, personalized premiums, admin analytics dashboard, Fraud Layers 3 & 4, end-to-end demo.
 * **Future Scope:** React Native rider app, licensed insurer partnerships, ML-based dynamic pricing & fraud models, multi-city calibration, opt-in real-time GPS tracking, and regulatory-compliant telecom CDR verification.
@@ -320,4 +320,8 @@ Licensed under the **MIT License**. For questions or collaboration, open an issu
 
 ---
 
-<div align="center"> Built with lots of love by <strong>Mani Mishra / AM</strong> </div>
+<div align="center">
+  <br />
+  <p>Built with ❤️ by <strong>Mani Mishra</strong></p>
+</div>
+
