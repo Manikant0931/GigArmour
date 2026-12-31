@@ -21,7 +21,7 @@
 * [Premiums & Parametric Triggers](#premiums--parametric-triggers)
 * [4-Layer Fraud Defense](#4-layer-fraud-defense)
 * [Risk-Tiered Payouts & Worker Protection](#risk-tiered-payouts--worker-protection)
-* [System Architecture](#system-architecture)
+* [System architecture](#system-architecture)
 * [Tech Stack & Project Structure](#tech-stack--project-structure)
 * [Local Setup & Testing](#local-setup--testing)
 * [Roadmap & Future Scope](#roadmap--future-scope)
