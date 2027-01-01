@@ -22,6 +22,8 @@ const claimSchema = new mongoose.Schema(
       enum: ["automated", "manual_check", "admin_simulator"],
       default: "automated"
     },
+    ipHash: { type: String, default: null },
+    deviceFingerprint: { type: String, default: null },
     cityId: { type:String, index:true, default:null },
     triggerEventId: { type:String, sparse:true, index:true },
     riderId: { type:mongoose.Schema.Types.ObjectId, ref:"User", index:true },
@@ -117,24 +119,51 @@ const claimSchema = new mongoose.Schema(
           code: { type: String },
           layer: {
             type: String,
-            enum: ["gps", "behavioral", "network", "cross_check"]
+            enum: [
+              "layer1_gps",
+              "layer2_behavioral",
+              "layer3_network",
+              "layer4_crosscheck",
+              "gps",
+              "behavioral",
+              "network",
+              "cross_check"
+            ]
           },
           severity: {
             type: String,
             enum: ["low", "medium", "high"]
           },
           points: { type: Number },
-          detail: { type: String }
+          summary: { type: String },
+          detail: { type: String },
+          linkedAccountCount: { type: Number, min: 1 }
         }
       ],
       evaluatedAt: { type: Date }
     },
     riskBreakdown: [
       {
-        ruleName: { type:String },
-        layer: { type:String, enum:["gps","behavioral","network","cross_check"] },
-        weight: { type:Number, default:0 },
-        explanation: { type:String }
+        layer: {
+          type: String,
+          enum: [
+            "layer1_gps",
+            "layer2_behavioral",
+            "layer3_network",
+            "layer4_crosscheck",
+            "gps",
+            "behavioral",
+            "network",
+            "cross_check"
+          ]
+        },
+        code: { type: String },
+        points: { type: Number, default: 0 },
+        summary: { type: String },
+        ruleName: { type: String },
+        weight: { type: Number },
+        explanation: { type: String },
+        linkedAccountCount: { type: Number, min: 1 }
       }
     ],
 
@@ -183,6 +212,8 @@ claimSchema.index({ userId: 1, status: 1 });
 claimSchema.index({ status: 1, createdAt: -1 });
 claimSchema.index({ riderId:1, triggerEventId:1 }, { unique:true, sparse:true });
 claimSchema.index({ cityId:1, status:1, createdAt:-1 }, { sparse:true });
+claimSchema.index({ ipHash: 1, createdAt: -1 });
+claimSchema.index({ deviceFingerprint: 1, createdAt: -1 });
 // Indexes for admin query patterns (fraudRiskScore is already indexed on the field)
 
 module.exports = mongoose.model("Claim", claimSchema);

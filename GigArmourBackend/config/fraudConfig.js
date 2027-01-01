@@ -32,11 +32,34 @@ const PAYOUT_RULES = {
 
 // Layer scoring caps (deterministic, independently testable)
 const LAYER_CAPS = {
-  gps: 35,       // GPS & Location Integrity
-  behavioral: 35, // Behavioral Anomaly
-  network: 30,   // Network Graph & Velocity
-  crossCheck: 30 // External and identity corroboration
+  layer1_gps: 30,
+  layer2_behavioral: 25,
+  layer3_network: 25,
+  layer4_crosscheck: 20
 };
+
+const FRAUD_LAYERS = [
+  {
+    key: "layer1_gps",
+    label: "GPS Integrity",
+    description: "Impossible travel, city geofence, and mock GPS checks."
+  },
+  {
+    key: "layer2_behavioral",
+    label: "Behavior",
+    description: "Account age, policy timing, and claim history."
+  },
+  {
+    key: "layer3_network",
+    label: "Network Graph",
+    description: "Shared UPI, device rings, and claim velocity."
+  },
+  {
+    key: "layer4_crosscheck",
+    label: "Cross-Check",
+    description: "Independent weather provider corroboration."
+  }
+];
 
 // Network graph thresholds
 const NETWORK_THRESHOLDS = {
@@ -69,6 +92,7 @@ module.exports = {
   FRAUD_BANDS,
   PAYOUT_RULES,
   LAYER_CAPS,
+  FRAUD_LAYERS,
   NETWORK_THRESHOLDS,
   BEHAVIORAL_THRESHOLDS,
   getBandForScore

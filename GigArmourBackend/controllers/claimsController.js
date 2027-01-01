@@ -6,25 +6,13 @@ const User = require("../models/User");
 const Payout = require("../models/Payout");
 const AdminAuditLog = require("../models/AdminAuditLog");
 const { logAdminAction } = require("../services/auditLogService");
-
-/* ------------------------------------------------------------------ */
-/* Claims State Machine                                               */
-/* ------------------------------------------------------------------ */
-const ALLOWED_TRANSITIONS = {
-  triggered: ["scored"],
-  scored: ["pending_approval", "under_review", "provisional", "held", "approved"],
-  pending_approval: ["under_review", "approved", "rejected", "held"],
-  under_review: ["approved", "rejected", "pending_approval"],
-  approved: ["paid"],
-  provisional: ["under_review", "approved", "rejected"],
-  held: ["under_review", "approved", "rejected"],
-  rejected: ["under_review"],
-  paid: []
-};
-
-const isValidTransition = (from, to) => {
-  return ALLOWED_TRANSITIONS[from] && ALLOWED_TRANSITIONS[from].includes(to);
-};
+const {
+  appendStatusHistory,
+  buildAdminClaimQuery,
+  getAdminClaimSort,
+  isValidTransition
+} = require("../services/claimService");
+const { fingerprintRequest } = require("../utils/fraudFingerprint");
 
 /* ------------------------------------------------------------------ */
 /* Zod validation schemas                                             */
@@ -122,34 +110,6 @@ const sanitizeClaimForRider = (claim) => {
 
 const sanitizeClaimForAdmin = (claim) => {
   return claim.toObject ? claim.toObject() : claim;
-};
-
-const riskBandToScoreFilter = (band) => {
-  switch (band) {
-    case "low":
-      return { $gte: 0, $lte: 30 };
-    case "medium":
-      return { $gte: 31, $lte: 60 };
-    case "high":
-      return { $gte: 61, $lte: 100 };
-    default:
-      return null;
-  }
-};
-
-/* ------------------------------------------------------------------ */
-/* Helpers                                                            */
-/* ------------------------------------------------------------------ */
-const appendStatusHistory = (claim, status, actorRole, actorId, title, note) => {
-  claim.statusHistory = claim.statusHistory || [];
-  claim.statusHistory.push({
-    status,
-    actorRole,
-    actorId,
-    title,
-    note,
-    timestamp: new Date()
-  });
 };
 
 /* ------------------------------------------------------------------ */
@@ -277,19 +237,17 @@ const claimsController = {
   manualCheck: async (req, res) => {
     try {
       const userId = req.user._id;
-      const { lat, lon } = req.body || {};
+      const { lat, lon, gpsMetadata } = req.body || {};
       const triggerEngine = require("../services/triggerEngine");
 
-      const coords = lat && lon ? { lat: Number(lat), lon: Number(lon) } : null;
-      if (coords) {
-        await User.findByIdAndUpdate(
-          userId,
-          { location: { lat: coords.lat, lon: coords.lon }, locationUpdatedAt: new Date() },
-          { new: false }
-        );
-      }
+      const coords =
+        Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+      const { ipHash, deviceFingerprint } = fingerprintRequest(req);
       const result = await triggerEngine.checkTriggersForUser(userId, coords, {
-        triggerSource: "manual_check"
+        triggerSource: "manual_check",
+        gpsMetadata,
+        ipHash,
+        deviceFingerprint
       });
 
       if (!result.triggered) {
@@ -420,90 +378,16 @@ const claimsController = {
         sortBy
       } = parsed.data;
 
-      const filters = {};
-
-      // Status filter
-      if (status !== "all") {
-        filters.status = status;
-      }
-
-      // Trigger type filter
-      if (triggerType !== "all") {
-        filters.triggerType = triggerType;
-      }
-
-      // City filter (resolve matching User IDs since userId is an ObjectId ref)
-      if (city) {
-        const escapedCity = city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const cityUsers = await User.find({
-          city: { $regex: new RegExp(escapedCity, "i") }
-        })
-          .select("_id")
-          .lean();
-        filters.userId = { $in: cityUsers.map((u) => u._id) };
-      }
-
-      // Risk band filter (maps to fraudRiskScore ranges)
-      const scoreFilter = riskBandToScoreFilter(riskBand);
-      if (scoreFilter) {
-        filters.fraudRiskScore = scoreFilter;
-      }
-
-      // Payment status filter
-      if (paymentStatus !== "all") {
-        filters.paymentStatus = paymentStatus;
-      }
-
-      // Appeal filter
-      if (appealedOnly === "true") {
-        filters["appeal.isAppealed"] = true;
-      }
-
-      // Search: match claim _id (if valid ObjectId) or matching rider User docs
-      if (search) {
-        const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const rx = new RegExp(escapedSearch, "i");
-        const matchingUsers = await User.find({
-          $or: [
-            { name: rx },
-            { email: rx },
-            { city: rx },
-            { platform: rx },
-            { phone: rx }
-          ]
-        })
-          .select("_id")
-          .lean();
-        const searchConditions = [];
-        if (mongoose.Types.ObjectId.isValid(search)) {
-          searchConditions.push({ _id: new mongoose.Types.ObjectId(search) });
-        }
-        if (matchingUsers.length > 0) {
-          searchConditions.push({
-            userId: { $in: matchingUsers.map((u) => u._id) }
-          });
-        }
-        if (searchConditions.length === 0) {
-          // Guaranteed empty result without throwing
-          filters._id = null;
-        } else {
-          filters.$and = [...(filters.$and || []), { $or: searchConditions }];
-        }
-      }
-
-      // Sort
-      let sortOption = { createdAt: -1 };
-      switch (sortBy) {
-        case "oldest":
-          sortOption = { createdAt: 1 };
-          break;
-        case "highest_fraud":
-          sortOption = { fraudRiskScore: -1, createdAt: -1 };
-          break;
-        case "highest_amount":
-          sortOption = { claimAmount: -1, createdAt: -1 };
-          break;
-      }
+      const filters = await buildAdminClaimQuery({
+        status,
+        triggerType,
+        city,
+        riskBand,
+        paymentStatus,
+        appealedOnly,
+        search
+      });
+      const sortOption = getAdminClaimSort(sortBy);
 
       const [claims, totalCount] = await Promise.all([
         Claim.find(filters)
