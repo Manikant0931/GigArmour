@@ -8,6 +8,7 @@ router.use(requireAuth, requireAdmin);
 
 router.get("/overview", adminController.getOverview);
 router.get("/users", adminController.listUsers);
+router.patch("/users/:userId/role", adminController.updateUserRole);
 router.get("/users/:userId", adminController.getUserDetail);
 router.get("/logins", adminController.listLoginLogs);
 router.get("/policies", adminController.listPolicies);
