@@ -22,7 +22,7 @@ const statusConfig = {
   paid: { label: "Paid", color: "bg-orange-50 text-[#c2410c] ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-500/30", dot: "bg-[#ea580c]" },
   provisional: { label: "Provisional", color: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/30", dot: "bg-amber-500" },
   held: { label: "Held", color: "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/30", dot: "bg-rose-500" },
-  appealed: { label: "Appealed", color: "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-400/30", dot: "bg-indigo-500" },
+  appealed: { label: "Appealed", color: "bg-orange-50 text-orange-800 ring-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-400/30", dot: "bg-orange-500" },
   pending_approval: { label: "Pending", color: "bg-zinc-100 text-zinc-800 ring-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:ring-zinc-700", dot: "bg-zinc-500" },
   under_review: { label: "Review", color: "bg-zinc-100 text-zinc-800 ring-zinc-300 dark:bg-zinc-500/15 dark:text-zinc-200 dark:ring-zinc-600", dot: "bg-zinc-500" },
   rejected: { label: "Rejected", color: "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/30", dot: "bg-rose-500" },

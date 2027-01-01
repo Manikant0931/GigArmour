@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { UserButton } from "@clerk/react";
 import { LogOut } from "lucide-react";
 
@@ -14,9 +14,18 @@ const navLinkClass = ({ isActive }) =>
       : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
   }`;
 
+const landingSectionLinks = [
+  ["how-it-works", "How it works"],
+  ["payout-calculator", "Payout calculator"],
+  ["live-triggers", "Live triggers"],
+  ["fraud-defenses", "Fraud defenses"]
+];
+
 const Navbar = () => {
   const { isSignedIn, isAdmin, user, clerkUser, signOut } = useAuth();
+  const { pathname } = useLocation();
   const [signingOut, setSigningOut] = useState(false);
+  const showLandingLinks = pathname === "/" && !isSignedIn;
   const displayName = user?.name || clerkUser?.fullName || clerkUser?.firstName || "Account";
   const displayEmail =
     user?.email || clerkUser?.primaryEmailAddress?.emailAddress || "";
@@ -37,6 +46,23 @@ const Navbar = () => {
           <NavLink to={isAdmin ? "/admin" : "/"} className="flex shrink-0 items-center">
             <BrandLogo />
           </NavLink>
+
+          {showLandingLinks && (
+            <nav
+              aria-label="Landing page sections"
+              className="hidden items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50/80 p-1 lg:flex dark:border-white/10 dark:bg-white/[0.03]"
+            >
+              {landingSectionLinks.map(([id, label]) => (
+                <a
+                  key={id}
+                  href={`#${id}`}
+                  className="whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-600 transition-colors hover:bg-orange-50 hover:text-orange-800 dark:text-zinc-300 dark:hover:bg-orange-500/10 dark:hover:text-orange-300"
+                >
+                  {label}
+                </a>
+              ))}
+            </nav>
+          )}
 
           {isSignedIn && !isAdmin && (
             <nav className="hidden items-center gap-1 md:flex">
@@ -89,11 +115,28 @@ const Navbar = () => {
             </>
           ) : (
             <NavLink to="/register" className="btn-primary px-4 py-2 text-sm">
-              Get started
+              Protect my income
             </NavLink>
           )}
         </div>
       </div>
+
+      {showLandingLinks && (
+        <nav
+          aria-label="Landing page sections"
+          className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-zinc-100 px-4 py-2 lg:hidden dark:border-white/10"
+        >
+          {landingSectionLinks.map(([id, label]) => (
+            <a
+              key={id}
+              href={`#${id}`}
+              className="shrink-0 whitespace-nowrap rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-600 transition-colors hover:border-orange-300 hover:bg-orange-50 hover:text-orange-800 dark:border-white/10 dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-orange-500/30 dark:hover:bg-orange-500/10 dark:hover:text-orange-300"
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+      )}
 
       {/* Compact mobile navigation row */}
       {isSignedIn && !isAdmin && (

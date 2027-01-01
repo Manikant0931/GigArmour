@@ -86,7 +86,7 @@
     box-shadow:
       0 26px 65px -42px rgba(0,0,0,0.95),
       0 1px 0 rgba(255,255,255,0.045) inset,
-      0 0 36px rgba(99,102,241,0.07);
+      0 0 36px rgba(249,115,22,0.07);
   }
 
   /* Classic solid charcoal panel — zero multi-color gradients */
@@ -112,25 +112,30 @@
   }
 
   .input-premium {
-    @apply w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition-all duration-150 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700/90 dark:bg-[#090a0c] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#f97316] dark:focus:ring-[#f97316]/20;
+    @apply w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition-all duration-150 focus:outline-none focus:ring-2 dark:border-zinc-700/90 dark:bg-[#090a0c] dark:text-zinc-100 dark:placeholder:text-zinc-500;
+    --tw-ring-color: var(--brand-subtle);
   }
 
-  /* Primary charcoal button (light) / crisp white button (dark) */
+  .input-premium:focus {
+    border-color: var(--brand-primary);
+  }
+
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] transition-all duration-150 hover:bg-zinc-800 hover:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.3)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50;
+    background-color: var(--brand-primary);
+    box-shadow: 0 1px 2px var(--brand-subtle);
   }
 
-  html.dark .btn-primary {
-    @apply border border-white/10 bg-[#f4f4f5] shadow-[0_8px_24px_-14px_rgba(255,255,255,0.28)];
+  .btn-primary:hover {
+    background-color: var(--brand-primary-hover);
   }
 
-  html.dark .btn-primary:hover {
-    @apply border-white/20 shadow-[0_12px_30px_-14px_rgba(255,255,255,0.38)];
+  .brand-link {
+    color: var(--brand-primary-hover);
   }
 
-  /* Accent action button matching logo's rider orange */
-  .btn-emerald {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-[#ea580c] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(234,88,12,0.28)] transition-all duration-150 hover:bg-[#c2410c] hover:shadow-[0_6px_16px_-6px_rgba(234,88,12,0.45)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#f97316] dark:text-white dark:hover:bg-[#ea580c];
+  .brand-link:hover {
+    color: var(--brand-primary);
   }
 
   /* Classic outlined secondary button */
@@ -146,16 +151,8 @@
     @apply border-white/20 bg-white/[0.07];
   }
 
-  html.dark .input-premium {
-    @apply border-white/15 bg-[#09090b] text-zinc-100 shadow-[0_1px_0_rgba(255,255,255,0.025)_inset];
-  }
-
-  html.dark .input-premium:focus {
-    @apply border-indigo-400/70 ring-indigo-400/20;
-  }
-
   :where(button, a, input, select, textarea):focus-visible {
-    outline: 2px solid #818cf8;
+    outline: 2px solid var(--brand-primary);
     outline-offset: 3px;
   }
 }
@@ -212,7 +209,7 @@
 }
 
 .animate-command-accent {
-  background: linear-gradient(90deg, #ea580c, #fb923c, #f97316, #ea580c);
+  background: linear-gradient(90deg, var(--brand-primary), var(--brand-primary-hover), var(--brand-primary));
   background-size: 220% 220%;
   -webkit-background-clip: text;
   background-clip: text;

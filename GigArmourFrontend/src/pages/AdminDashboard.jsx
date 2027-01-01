@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -48,9 +50,11 @@ import {
 import api from "../api/axios";
 import { useTheme } from "../context/ThemeContext";
 import Navbar from "../components/Navbar";
-import TriggerSimulator from "../components/TriggerSimulator";
 import ClaimDetailDrawer from "../components/ClaimDetailDrawer";
 import UserDetailDrawer from "../components/UserDetailDrawer";
+import usePolicyMeta from "../hooks/usePolicyMeta";
+
+const TriggerSimulator = lazy(() => import("../components/TriggerSimulator"));
 
 const PIE_COLORS = ["#ea580c", "#18181b", "#71717a", "#f97316", "#a1a1aa"];
 
@@ -132,6 +136,7 @@ const UserAvatar = ({ name, avatarUrl }) => {
 
 const AdminDashboard = () => {
   const { isDark } = useTheme();
+  const { meta, loading: metaLoading, error: metaError, retry: retryMeta } = usePolicyMeta();
   const [searchParams, setSearchParams] = useSearchParams();
   const readParam = (key, fallback) => searchParams.get(key) ?? fallback;
   const readPageParam = (key) => Math.max(1, parseInt(searchParams.get(key) || "1", 10) || 1);
@@ -139,8 +144,8 @@ const AdminDashboard = () => {
   const [activeTab, setActiveTab] = useState(() => readParam("tab", "analytics"));
   const [overview, setOverview] = useState(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
-  const [triggerMap, setTriggerMap] = useState({});
-  const [platforms, setPlatforms] = useState([]);
+  const triggerMap = meta?.triggers || {};
+  const platforms = meta?.platforms || [];
   const [refreshing, setRefreshing] = useState(false);
 
   // Claims tab state
@@ -276,13 +281,8 @@ const AdminDashboard = () => {
   const fetchOverview = useCallback(async () => {
     setOverviewLoading(true);
     try {
-      const [ovRes, metaRes] = await Promise.all([
-        api.get("/admin/overview"),
-        api.get("/policies/meta")
-      ]);
+      const ovRes = await api.get("/admin/overview");
       setOverview(ovRes.data);
-      setTriggerMap(metaRes.data?.triggers || {});
-      setPlatforms(metaRes.data?.platforms || []);
     } catch (err) {
       toast.error(err.response?.data?.message || "Unable to load admin analytics");
     } finally {
@@ -548,7 +548,7 @@ const AdminDashboard = () => {
   const handleToggleRole = async (targetUser) => {
     const nextRole = targetUser.role === "admin" ? "rider" : "admin";
     try {
-      await api.patch(`/payout/admin/users/${targetUser._id}/role`, { role: nextRole });
+      await api.patch(`/admin/users/${targetUser._id}/role`, { role: nextRole });
       toast.success(`${targetUser.name || targetUser.email} is now ${nextRole}`);
       await Promise.all([fetchUsers(), fetchOverview()]);
     } catch (err) {
@@ -612,6 +612,17 @@ const AdminDashboard = () => {
     <div className={`${isDark ? "precision-shell" : ""} min-h-screen text-zinc-900 dark:text-zinc-100`}>
       <Navbar />
       <main className="mx-auto w-full max-w-7xl space-y-6 px-5 py-8 sm:px-6">
+        {metaLoading && (
+          <p className="text-sm text-zinc-500">Loading policy metadata…</p>
+        )}
+        {metaError && (
+          <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+            <span>Unable to load policy metadata.</span>
+            <button type="button" onClick={retryMeta} className="font-semibold underline">
+              Retry
+            </button>
+          </div>
+        )}
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
           <div className="animate-command-title">
@@ -652,7 +663,7 @@ const AdminDashboard = () => {
                 onClick={() => setActiveTab(tab.id)}
                 className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
                   active
-                    ? "border-zinc-900 text-zinc-950 dark:border-[#f97316] dark:text-white"
+                    ? "border-[var(--brand-primary)] text-[var(--brand-primary-hover)]"
                     : "border-transparent text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
                 }`}
               >
@@ -1478,7 +1489,7 @@ const AdminDashboard = () => {
                     placeholder="Approval note (optional)"
                     className="input-premium w-56 py-1.5 text-xs"
                   />
-                  <button type="button" onClick={handleBulkApprove} disabled={refreshing} className="btn-emerald py-1.5 text-xs">
+                  <button type="button" onClick={handleBulkApprove} disabled={refreshing} className="btn-primary py-1.5 text-xs">
                     <CheckCircle2 className="h-4 w-4" />
                     Bulk approve funds
                   </button>
@@ -1518,6 +1529,9 @@ const AdminDashboard = () => {
                     ) : (
                       claims.map((claim) => {
                         const bulkEligible = claim.status === "pending_approval" && claim.fraudRiskScore >= 0 && claim.fraudRiskScore <= 30;
+                        const linkedAccountCounts = (claim.riskBreakdown || [])
+                          .map((entry) => entry?.linkedAccountCount)
+                          .filter((count) => typeof count === "number" && Number.isFinite(count));
                         return (
                           <tr key={claim._id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                             <td className="px-4 py-3.5">
@@ -1552,6 +1566,11 @@ const AdminDashboard = () => {
                                 }`} />
                                 {claim.fraudRiskScore ?? 0}
                               </span>
+                              {linkedAccountCounts.length > 0 && (
+                                <div className="mt-1 text-[10px] text-zinc-500 dark:text-zinc-400">
+                                  Linked-account rings: {linkedAccountCounts.join(", ")}
+                                </div>
+                              )}
                             </td>
                             <td className="px-4 py-3.5">
                               <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${statusBadges[claim.status] || statusBadges.pending}`}>
@@ -1755,7 +1774,7 @@ const AdminDashboard = () => {
                                   type="button"
                                   disabled={policyActionId === p._id}
                                   onClick={() => handlePolicyPaymentDecision(p._id, "approved")}
-                                  className="btn-emerald flex-1 justify-center px-2 py-1.5 text-xs"
+                                  className="btn-primary flex-1 justify-center px-2 py-1.5 text-xs"
                                 >
                                   Approve
                                 </button>
@@ -1842,7 +1861,13 @@ const AdminDashboard = () => {
         )}
 
         {/* ============ TRIGGER SIMULATOR TAB ============ */}
-        {activeTab === "simulator" && <TriggerSimulator />}
+        {activeTab === "simulator" && (
+          <Suspense
+            fallback={<div className="h-64 animate-pulse rounded-2xl bg-zinc-200/70 dark:bg-zinc-800/60" />}
+          >
+            <TriggerSimulator />
+          </Suspense>
+        )}
       </main>
 
       {inspectClaimId && (

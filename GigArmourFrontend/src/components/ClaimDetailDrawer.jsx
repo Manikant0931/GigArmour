@@ -469,15 +469,19 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 </div>
 
                 {(claim.riskBreakdown || []).length > 0 && (
-                  <div className="mt-4 space-y-2">
-                    {claim.riskBreakdown.map((rule,index)=>(
-                      <div key={`${rule.ruleName}-${index}`} className="rounded-xl border border-white/8 bg-white/[0.025] px-3 py-2.5">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="font-mono text-[11px] font-semibold text-zinc-200">{rule.ruleName}</span>
-                          <span className="font-mono text-xs font-bold text-rose-400">+{rule.weight}</span>
-                        </div>
-                        <p className="mt-1 text-xs leading-5 text-zinc-500">{rule.explanation}</p>
-                      </div>
+                  <div className="mt-4 flex flex-wrap gap-1.5">
+                    {claim.riskBreakdown.map((rule, index) => (
+                      <span
+                        key={`${rule.code || rule.ruleName}-${index}`}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/20 bg-orange-500/10 px-2.5 py-1 font-mono text-[10px] text-zinc-200"
+                      >
+                        <strong className="text-orange-400">+{rule.points ?? rule.weight ?? 0}</strong>
+                        <span>{rule.summary || rule.explanation || rule.code || rule.ruleName}</span>
+                        {rule.linkedAccountCount > 0 &&
+                          !String(rule.summary || "").includes(`${rule.linkedAccountCount} accounts`) && (
+                          <span className="text-zinc-400">({rule.linkedAccountCount} accounts)</span>
+                          )}
+                      </span>
                     ))}
                   </div>
                 )}
@@ -485,10 +489,10 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 {layerScores && (
                   <div className="mt-4 grid gap-2.5 sm:grid-cols-4">
                     {[
-                      { label: "GPS Integrity", value: layerScores.gps || 0, max: 35 },
-                      { label: "Behavioral", value: layerScores.behavioral || 0, max: 35 },
-                      { label: "Network Velocity", value: layerScores.network || 0, max: 30 },
-                      { label: "Cross-check", value: layerScores.crossCheck || 0, max: 30 }
+                      { label: "GPS", value: layerScores.gps || 0, max: 30 },
+                      { label: "Behavior", value: layerScores.behavioral || 0, max: 25 },
+                      { label: "Network", value: layerScores.network || 0, max: 25 },
+                      { label: "Cross-check", value: layerScores.crossCheck || 0, max: 20 }
                     ].map((layer) => (
                       <div
                         key={layer.label}
@@ -518,34 +522,9 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 )}
 
                 {fraudSignals.length > 0 && (
-                  <div className="mt-3 space-y-1.5 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-                    {fraudSignals.map((sig, idx) => (
-                      <div
-                        key={`${sig.code}-${idx}`}
-                        className="flex items-start justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-                            {sig.code}
-                          </span>
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                            {sig.detail}
-                          </p>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                            sig.severity === "high"
-                              ? "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
-                              : sig.severity === "medium"
-                                ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
-                                : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                          }`}
-                        >
-                          +{sig.points} pts
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  <p className="mt-3 text-[10px] text-zinc-500 dark:text-zinc-400">
+                    {fraudSignals.length} triggered rules · layer totals are capped
+                  </p>
                 )}
               </div>
 
@@ -708,7 +687,7 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="btn-emerald w-full py-2.5 text-xs"
+                    className="btn-primary w-full py-2.5 text-xs"
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     {submitting ? "Recording payout..." : "Record Manual Payout"}
@@ -782,7 +761,7 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                         type="button"
                         onClick={() => handleDecision("approved")}
                         disabled={submitting}
-                        className="btn-emerald flex-1 py-2.5 text-xs"
+                        className="btn-primary flex-1 py-2.5 text-xs"
                       >
                         <CheckCircle2 className="h-4 w-4" />
                         Approve for Manual Pay

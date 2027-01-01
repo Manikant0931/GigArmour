@@ -58,7 +58,7 @@ const AdminIdleModal = ({
             type="button"
             onClick={onStaySignedIn}
             disabled={extending}
-            className="btn-emerald px-4 py-2 text-xs"
+            className="btn-primary px-4 py-2 text-xs"
           >
             {extending ? "Extending..." : "Stay Signed In"}
           </button>

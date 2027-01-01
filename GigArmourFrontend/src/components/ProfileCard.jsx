@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import toast from "react-hot-toast";
 import {
   Bike,
@@ -19,6 +19,7 @@ import {
 
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
+import usePolicyMeta from "../hooks/usePolicyMeta";
 import { readAndCompressImage } from "../utils/imageUpload";
 import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
 
@@ -229,8 +230,9 @@ const ProfileCard = ({ profileUser, onProfileUpdated }) => {
 
 const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
   const fileRef = useRef(null);
-  const [platforms, setPlatforms] = useState([]);
-  const [cities, setCities] = useState([]);
+  const { meta, error: metaError, retry: retryMeta } = usePolicyMeta();
+  const platforms = meta?.platforms || [];
+  const cities = meta?.cities || [];
   const [form, setForm] = useState({
     name: profileUser?.name || clerkUser?.fullName || "",
     phone: profileUser?.phone || "",
@@ -249,16 +251,6 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
   const [locating, setLocating] = useState(false);
   const [locationAccuracy, setLocationAccuracy] = useState(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    api
-      .get("/policies/meta")
-      .then((res) => {
-        setPlatforms(res.data?.platforms || []);
-        setCities(res.data?.cities || []);
-      })
-      .catch(() => {});
-  }, []);
 
   const handlePhotoChange = async (e) => {
     const file = e.target.files?.[0];
@@ -448,6 +440,14 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
                   return name ? <option key={name} value={name} /> : null;
                 })}
               </datalist>
+              {metaError && (
+                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  Couldn’t load supported cities.{" "}
+                  <button type="button" onClick={retryMeta} className="font-semibold underline">
+                    Retry
+                  </button>
+                </p>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
@@ -730,7 +730,7 @@ const PayoutDetailsModal = ({ profileUser, onClose, onSaved }) => {
             <button type="button" onClick={onClose} className="btn-secondary flex-1">
               Cancel
             </button>
-            <button type="submit" disabled={saving} className="btn-emerald flex-1">
+            <button type="submit" disabled={saving} className="btn-primary flex-1">
               {saving ? "Saving..." : `Save ${method === "bank" ? "bank details" : "UPI ID"}`}
             </button>
           </div>

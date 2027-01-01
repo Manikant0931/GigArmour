@@ -7,10 +7,12 @@
   --border: rgba(255, 255, 255, 0.08);
   --text: #fafafa;
   --muted: #a1a1aa;
-  --emerald: #10b981;
-  --amber: #f59e0b;
-  --rose: #ef4444;
-  --indigo: #6366f1;
+  --brand-primary: #ea580c;
+  --brand-primary-hover: #c2410c;
+  --brand-subtle: rgba(234, 88, 12, 0.14);
+  --status-success: #10b981;
+  --status-warning: #f59e0b;
+  --status-danger: #ef4444;
   --font-ui: "Inter", sans-serif;
   --font-heading: "Plus Jakarta Sans", "Inter", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
@@ -18,7 +20,7 @@
   --radius-md: 14px;
   --radius-lg: 20px;
   --shadow-card: 0 18px 50px -28px rgba(0, 0, 0, 0.78);
-  --glow-indigo: 0 0 44px rgba(99, 102, 241, 0.16);
+  --glow-orange: 0 0 44px rgba(249, 115, 22, 0.16);
 }
 
 .font-heading,
@@ -63,8 +65,8 @@ time {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(ellipse at 82% 2%, rgba(99, 102, 241, 0.09), transparent 28rem),
-    radial-gradient(ellipse at 9% 36%, rgba(16, 185, 129, 0.035), transparent 22rem),
+    radial-gradient(ellipse at 82% 2%, rgba(249, 115, 22, 0.08), transparent 28rem),
+    radial-gradient(ellipse at 9% 36%, rgba(249, 115, 22, 0.025), transparent 22rem),
     linear-gradient(180deg, #09090b 0%, #0c0c10 52%, #09090b 100%);
   content: "";
   pointer-events: none;
@@ -82,12 +84,12 @@ time {
 
 .precision-card:hover {
   border-color: rgba(255,255,255,0.13);
-  box-shadow: var(--shadow-card), 0 1px 0 rgba(255,255,255,0.04) inset, var(--glow-indigo);
+  box-shadow: var(--shadow-card), 0 1px 0 rgba(255,255,255,0.04) inset, var(--glow-orange);
 }
 
 .precision-card:focus-within {
-  border-color: rgba(99,102,241,0.55);
-  box-shadow: 0 0 0 3px rgba(99,102,241,0.14), var(--shadow-card);
+  border-color: rgba(249,115,22,0.55);
+  box-shadow: 0 0 0 3px rgba(249,115,22,0.14), var(--shadow-card);
 }
 
 .precision-shell ::-webkit-scrollbar-thumb {
@@ -96,26 +98,16 @@ time {
 }
 
 .precision-shell ::-webkit-scrollbar-thumb:hover {
-  background: #6366f1;
+  background: #f97316;
 }
 
 .precision-shell ::selection {
-  background: rgba(99,102,241,0.35);
+  background: rgba(249,115,22,0.35);
   color: #fff;
 }
 
 .dark-accent-text {
-  background: linear-gradient(110deg, #c2410c 0%, #ea580c 52%, #f97316 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-html.dark .dark-accent-text {
-  background: linear-gradient(110deg, #a5b4fc 0%, #818cf8 48%, #c4b5fd 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--brand-primary);
 }
 
 .dark-panel-noise {

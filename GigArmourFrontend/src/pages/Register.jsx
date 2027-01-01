@@ -1,23 +1,16 @@
-import { useEffect, useState } from "react";
 import { SignUp } from "@clerk/react";
 import { Link } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 
-import api from "../api/axios";
 import BrandLogo from "../components/BrandLogo";
 import ThemeToggle from "../components/ThemeToggle";
 import { useTheme } from "../context/ThemeContext";
+import usePolicyMeta from "../hooks/usePolicyMeta";
 
 const Register = () => {
   const { isDark } = useTheme();
-  const [platforms, setPlatforms] = useState([]);
-
-  useEffect(() => {
-    api
-      .get("/policies/meta")
-      .then((res) => setPlatforms(res.data?.platforms || []))
-      .catch(() => {});
-  }, []);
+  const { meta, error: metaError, retry: retryMeta } = usePolicyMeta();
+  const platforms = meta?.platforms || [];
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
@@ -36,6 +29,11 @@ const Register = () => {
           <p className="mt-3 text-sm leading-relaxed text-zinc-300">
             Weekly weather cover for {platforms.length > 0 ? platforms.join(", ") : "delivery"} riders.
           </p>
+          {metaError && (
+            <button type="button" onClick={retryMeta} className="mt-2 text-xs underline">
+              Couldn’t load supported platforms. Retry
+            </button>
+          )}
           <ul className="mt-8 space-y-3 text-sm text-zinc-200">
             {[
               "Personalized weekly premium from your city risk",
@@ -85,8 +83,8 @@ const Register = () => {
                   ? "border border-white/10 rounded-2xl bg-[#111114] shadow-[0_24px_70px_-38px_rgba(0,0,0,0.9)]"
                   : "border border-zinc-200 rounded-2xl shadow-[0_16px_40px_-24px_rgba(24,24,27,0.35)]",
                 headerTitle: "font-bold",
-                formButtonPrimary: isDark ? "bg-indigo-500 hover:bg-indigo-400 text-white" : "bg-[#ea580c] hover:bg-[#c2410c]",
-                footerActionLink: isDark ? "text-indigo-300" : "text-[#c2410c]",
+                formButtonPrimary: isDark ? "bg-[#f97316] hover:bg-[#ea580c] text-white" : "bg-[#ea580c] hover:bg-[#c2410c]",
+                footerActionLink: isDark ? "text-orange-300" : "text-[#c2410c]",
                 socialButtonsBlockButton: isDark ? "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]" : "border-zinc-300"
               }
             }}

@@ -83,7 +83,7 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
     const nextRole = data.user.role === "admin" ? "rider" : "admin";
     setUpdatingRole(true);
     try {
-      await api.patch(`/payout/admin/users/${data.user._id}/role`, { role: nextRole });
+      await api.patch(`/admin/users/${data.user._id}/role`, { role: nextRole });
       toast.success(`${data.user.name || data.user.email} is now ${nextRole}`);
       await loadDetail();
       onRoleUpdated?.();

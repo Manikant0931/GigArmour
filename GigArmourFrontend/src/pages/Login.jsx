@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { SignIn } from "@clerk/react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Clock } from "lucide-react";
 
-import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 import BrandLogo from "../components/BrandLogo";
 import ThemeToggle from "../components/ThemeToggle";
 import { useTheme } from "../context/ThemeContext";
+import usePolicyMeta from "../hooks/usePolicyMeta";
 
 const getSafeRedirect = (rawRedirect) => {
   if (!rawRedirect || typeof rawRedirect !== "string") return null;
@@ -21,6 +21,7 @@ const Login = () => {
   const navigate = useNavigate();
   const { status, isAdmin, isOnboarded } = useAuth();
   const { isDark } = useTheme();
+  const { meta, error: metaError, retry: retryMeta } = usePolicyMeta();
   const redirectTarget = getSafeRedirect(searchParams.get("redirect"));
   const reason = searchParams.get("reason");
   const sessionExpiredMessage =
@@ -29,14 +30,7 @@ const Login = () => {
       : reason === "browser_closed"
         ? "Your session expired when the browser was closed. Please sign in again."
         : null;
-  const [platforms, setPlatforms] = useState([]);
-
-  useEffect(() => {
-    api
-      .get("/policies/meta")
-      .then((res) => setPlatforms(res.data?.platforms || []))
-      .catch(() => {});
-  }, []);
+  const platforms = meta?.platforms || [];
 
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -84,6 +78,11 @@ const Login = () => {
               </li>
             ))}
           </ul>
+          {metaError && (
+            <button type="button" onClick={retryMeta} className="mt-2 text-xs underline">
+              Couldn’t load supported platforms. Retry
+            </button>
+          )}
         </div>
 
         <p className="relative z-10 text-xs text-zinc-400">
@@ -133,8 +132,8 @@ const Login = () => {
                   ? "border border-white/10 rounded-2xl bg-[#111114] shadow-[0_24px_70px_-38px_rgba(0,0,0,0.9)]"
                   : "border border-zinc-200 rounded-2xl shadow-[0_16px_40px_-24px_rgba(24,24,27,0.35)]",
                 headerTitle: "font-bold",
-                formButtonPrimary: isDark ? "bg-indigo-500 hover:bg-indigo-400 text-white" : "bg-[#ea580c] hover:bg-[#c2410c]",
-                footerActionLink: isDark ? "text-indigo-300" : "text-[#c2410c]",
+                formButtonPrimary: isDark ? "bg-[#f97316] hover:bg-[#ea580c] text-white" : "bg-[#ea580c] hover:bg-[#c2410c]",
+                footerActionLink: isDark ? "text-orange-300" : "text-[#c2410c]",
                 socialButtonsBlockButton: isDark ? "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]" : "border-zinc-300"
               }
             }}

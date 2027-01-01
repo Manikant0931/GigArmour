@@ -5,15 +5,24 @@ import { Toaster } from "react-hot-toast";
 import { useAuth } from "./context/AuthContext";
 import { useTheme } from "./context/ThemeContext";
 import AdminIdleModal from "./components/AdminIdleModal";
-import ClaimsPage from "./pages/ClaimsPage";
-import Dashboard from "./pages/Dashboard";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
-import Onboarding from "./pages/Onboarding";
-import PolicyPage from "./pages/PolicyPage";
 import Register from "./pages/Register";
 
+const ClaimsPage = lazy(() => import("./pages/ClaimsPage"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Onboarding = lazy(() => import("./pages/Onboarding"));
+const PolicyPage = lazy(() => import("./pages/PolicyPage"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+
+const RouteLoadingShell = () => (
+  <div className="min-h-screen bg-zinc-50 px-5 py-6 dark:bg-[#0b0c0e]" aria-busy="true">
+    <div className="mx-auto max-w-7xl">
+      <div className="h-10 w-full animate-pulse rounded-xl bg-zinc-200 dark:bg-zinc-800" />
+      <div className="mt-6 h-64 animate-pulse rounded-2xl bg-zinc-200/70 dark:bg-zinc-800/60" />
+    </div>
+  </div>
+);
 
 const AuthSkeleton = () => (
   <div className="min-h-screen bg-zinc-50 px-5 py-6 dark:bg-[#0b0c0e]" aria-busy="true">
@@ -92,47 +101,47 @@ const AppShell = () => {
 
   return (
     <>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/login/*" element={<Login />} />
-        <Route path="/register/*" element={<Register />} />
-        <Route path="/onboarding" element={<Onboarding />} />
-        <Route
-          path="/dashboard"
-          element={
-            <RiderRoute>
-              <Dashboard />
-            </RiderRoute>
-          }
-        />
-        <Route
-          path="/policy"
-          element={
-            <RiderRoute>
-              <PolicyPage />
-            </RiderRoute>
-          }
-        />
-        <Route
-          path="/claims"
-          element={
-            <RiderRoute>
-              <ClaimsPage />
-            </RiderRoute>
-          }
-        />
-        <Route
-          path="/admin/*"
-          element={
-            <AdminRoute>
-              <Suspense fallback={<AuthSkeleton />}>
+      <Suspense fallback={<RouteLoadingShell />}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login/*" element={<Login />} />
+          <Route path="/register/*" element={<Register />} />
+          <Route path="/onboarding" element={<Onboarding />} />
+          <Route
+            path="/dashboard"
+            element={
+              <RiderRoute>
+                <Dashboard />
+              </RiderRoute>
+            }
+          />
+          <Route
+            path="/policy"
+            element={
+              <RiderRoute>
+                <PolicyPage />
+              </RiderRoute>
+            }
+          />
+          <Route
+            path="/claims"
+            element={
+              <RiderRoute>
+                <ClaimsPage />
+              </RiderRoute>
+            }
+          />
+          <Route
+            path="/admin/*"
+            element={
+              <AdminRoute>
                 <AdminDashboard />
-              </Suspense>
-            </AdminRoute>
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+              </AdminRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
 
       {status === "authenticated" && isAdmin && (
         <AdminIdleModal

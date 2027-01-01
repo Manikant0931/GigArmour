@@ -24,7 +24,7 @@ import BrandLogo from "../components/BrandLogo";
 import Navbar from "../components/Navbar";
 import PremiumDisplay from "../components/PremiumDisplay";
 import RiskBadge from "../components/RiskBadge";
-import { CITIES } from "../config/cities";
+import usePolicyMeta from "../hooks/usePolicyMeta";
 
 const triggerIcons = {
   heavy_rain: { icon: CloudRain, accent: "bg-zinc-100 text-zinc-800 ring-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:ring-zinc-700" },
@@ -51,15 +51,19 @@ const planCardStyles = {
 };
 
 const operatorSymbol = (operator) => (operator === "lt" ? "<" : ">");
+const numericValue = (value) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 
-const LiveCityTicker = () => (
+const LiveCityTicker = ({ cities = [] }) => (
   <div className="mt-10 overflow-hidden rounded-xl border border-zinc-200 bg-white py-2.5 text-xs text-zinc-600 shadow-sm dark:border-white/10 dark:bg-[#111114] dark:text-zinc-300 dark:shadow-none">
     <Motion.div
       className="flex min-w-max items-center gap-8 px-4"
       animate={{ x: [0, -780] }}
       transition={{ duration: 32, repeat: Infinity, ease: "linear" }}
     >
-      {[...CITIES, ...CITIES].map((city, index) => (
+      {[...cities, ...cities].map((city, index) => (
         <span key={`${city.name}-${index}`} className="inline-flex items-center gap-2 whitespace-nowrap">
           <span className={`h-1.5 w-1.5 rounded-full ${city.riskTier === "high" ? "bg-rose-500" : city.riskTier === "medium" ? "bg-amber-500" : "bg-emerald-500"}`} />
           <strong className="font-mono font-semibold text-zinc-950 dark:text-white">{city.name}</strong>
@@ -72,65 +76,131 @@ const LiveCityTicker = () => (
   </div>
 );
 
-const PayoutCalculator = ({ triggers }) => {
-  const [cityName, setCityName] = useState("Mumbai");
-  const [rain, setRain] = useState(62);
-  const [heat, setHeat] = useState(38);
-  const [aqi, setAqi] = useState(220);
-  const city = CITIES.find((item) => item.name === cityName) || CITIES[0];
-  const rainThreshold = triggers?.heavy_rain?.threshold || 100;
-  const heatThreshold = triggers?.extreme_heat?.threshold || 45;
-  const aqiThreshold = triggers?.aqi_spike?.threshold || 400;
-  const rainPayout = rain > rainThreshold ? (triggers?.heavy_rain?.payout || 500) : 0;
-  const heatPayout = heat > heatThreshold ? (triggers?.extreme_heat?.payout || 400) : 0;
-  const aqiPayout = aqi > aqiThreshold ? (triggers?.aqi_spike?.payout || 500) : 0;
+const PayoutCalculator = ({ triggers, cities = [], defaultCity }) => {
+  const [cityName, setCityName] = useState(defaultCity || "");
+  const [weatherResult, setWeatherResult] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [rain, setRain] = useState(null);
+  const [heat, setHeat] = useState(null);
+  const [aqi, setAqi] = useState(null);
+  const selectedCityName = cities.some((item) => item.name === cityName)
+    ? cityName
+    : defaultCity;
+  const city = cities.find((item) => item.name === selectedCityName) || cities[0];
+  const rainTrigger = triggers?.heavy_rain;
+  const heatTrigger = triggers?.extreme_heat;
+  const aqiTrigger = triggers?.aqi_spike;
+  const rainThreshold = numericValue(rainTrigger?.threshold);
+  const heatThreshold = numericValue(heatTrigger?.threshold);
+  const aqiThreshold = numericValue(aqiTrigger?.threshold);
+  const requestKey = city?.name ? `${city.name}:${refreshKey}` : "";
+  const currentWeatherResult =
+    weatherResult?.requestKey === requestKey ? weatherResult : null;
+  const weather = currentWeatherResult?.snapshot || null;
+  const weatherError = currentWeatherResult?.error || "";
+  const weatherLoading = Boolean(city?.name && !currentWeatherResult);
+
+  useEffect(() => {
+    if (!city?.name) return undefined;
+
+    let active = true;
+    api
+      .get(`/weather/current/${encodeURIComponent(city.name)}`)
+      .then((response) => {
+        const snapshot = response.data?.snapshot;
+        if (!snapshot) throw new Error("Weather API returned no snapshot");
+        if (!active) return;
+        setWeatherResult({ requestKey, snapshot, error: "" });
+        setRain(numericValue(snapshot.precipitationIntensity ?? (snapshot.rainIntensity || 0) * 3));
+        setHeat(numericValue(snapshot.temperature));
+        setAqi(numericValue(snapshot.finalAQI ?? snapshot.aqiEPA ?? snapshot.aqi));
+      })
+      .catch((error) => {
+        if (!active) return;
+        setWeatherResult({
+          requestKey,
+          snapshot: null,
+          error:
+            error.response?.data?.message ||
+            "Live weather is unavailable. Check the weather API configuration."
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [city?.name, refreshKey, requestKey]);
+
+  const rainPayout = weather && rain > rainThreshold ? numericValue(rainTrigger?.payout) : 0;
+  const heatPayout = weather && heat > heatThreshold ? numericValue(heatTrigger?.payout) : 0;
+  const aqiPayout = weather && aqi > aqiThreshold ? numericValue(aqiTrigger?.payout) : 0;
   const triggered = [
-    rainPayout > 0 && "Rain",
-    heatPayout > 0 && "Heat",
-    aqiPayout > 0 && "AQI"
+    rainPayout > 0 && rainTrigger?.label,
+    heatPayout > 0 && heatTrigger?.label,
+    aqiPayout > 0 && aqiTrigger?.label
   ].filter(Boolean);
   const payout = Math.max(rainPayout, heatPayout, aqiPayout);
   const triggerSummary =
-    triggered.length === 0
+    weatherLoading
+      ? "Loading current weather"
+      : weatherError
+        ? weatherError
+        : !weather
+          ? "Waiting for live weather"
+        : triggered.length === 0
       ? "No threshold breached"
       : triggered.length === 1
-        ? `${city.name}: ${triggered[0]} threshold breached`
-        : `${city.name}: ${triggered.join(" & ")} breached · highest payout applies`;
+        ? `${city?.name || "Your city"}: ${triggered[0]} threshold breached`
+        : `${city?.name || "Your city"}: ${triggered.join(" & ")} breached · highest payout applies`;
 
   return (
-    <section className="card-premium dark:precision-card dark:dark-panel-noise mt-20 rounded-[28px] p-6 sm:p-8">
+    <section id="payout-calculator" className="card-premium dark:precision-card dark:dark-panel-noise mt-20 scroll-mt-24 rounded-[28px] p-6 sm:p-8">
       <div className="grid gap-8 lg:grid-cols-[0.75fr_1.25fr]">
         <div className="flex flex-col justify-between gap-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-indigo-400">Live payout calculator</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-orange-400">Live payout calculator</p>
             <h2 className="mt-2 text-3xl font-bold text-zinc-950 dark:text-white">Payout preview</h2>
+            <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+              {weather
+                ? `Current weather source: ${weather.source || weather.provider || "API"}`
+                : weatherLoading
+                  ? "Fetching current weather…"
+                  : "Waiting for current weather API"}
+            </p>
             <label htmlFor="calc-city" className="mt-6 block text-xs font-semibold uppercase tracking-wider text-zinc-500">
               City
             </label>
             <select
               id="calc-city"
-              value={cityName}
+              value={city?.name || ""}
               onChange={(event) => setCityName(event.target.value)}
-              className="mt-2 w-full rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm leading-snug text-zinc-900 outline-none ring-[#ea580c] focus:ring-2 dark:border-white/10 dark:bg-[#18181b] dark:text-white dark:ring-indigo-500"
+              disabled={cities.length === 0}
+              className="mt-2 w-full rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm leading-snug text-zinc-900 outline-none ring-[#ea580c] focus:ring-2 dark:border-white/10 dark:bg-[#18181b] dark:text-white dark:ring-orange-500"
             >
-              {CITIES.map((item) => (
+              {cities.map((item) => (
                 <option key={item.name} value={item.name}>{item.name} · {item.riskTier} · ₹{item.weeklyPremiumInr}/week</option>
               ))}
             </select>
           </div>
           <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-white/10 dark:bg-[#09090b]/80">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Weekly tier ({city.riskTier} risk)</p>
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{city.name} Silver baseline</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                {city ? `Weekly tier (${city.riskTier} risk)` : "Loading city details"}
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                {city ? `${city.name} Silver baseline` : "City coverage details are loading"}
+              </p>
             </div>
-            <p className="font-mono text-xl font-bold text-zinc-950 dark:text-white">₹{city.weeklyPremiumInr}</p>
+            <p className="font-mono text-xl font-bold text-zinc-950 dark:text-white">
+              {city ? `₹${city.weeklyPremiumInr}` : "—"}
+            </p>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
           {[
-            { label:"Rain", value:rain, max:180, unit:"mm", threshold:rainThreshold, breached:rainPayout > 0, set:setRain },
-            { label:"Heat", value:heat, max:55, unit:"°C", threshold:heatThreshold, breached:heatPayout > 0, set:setHeat },
-            { label:"AQI", value:aqi, max:500, unit:"AQI", threshold:aqiThreshold, breached:aqiPayout > 0, set:setAqi }
+            { label:rainTrigger?.label || "Rain", value:rain, unit:rainTrigger?.unit || "mm", threshold:rainThreshold, operator:rainTrigger?.operator, breached:rainPayout > 0, set:setRain },
+            { label:heatTrigger?.label || "Heat", value:heat, unit:heatTrigger?.unit || "°C", threshold:heatThreshold, operator:heatTrigger?.operator, breached:heatPayout > 0, set:setHeat },
+            { label:aqiTrigger?.label || "AQI", value:aqi, unit:aqiTrigger?.unit || "AQI", threshold:aqiThreshold, operator:aqiTrigger?.operator, breached:aqiPayout > 0, set:setAqi }
           ].map((slider) => (
             <div
               key={slider.label}
@@ -142,21 +212,26 @@ const PayoutCalculator = ({ triggers }) => {
             >
               <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
                 <span className="font-medium">{slider.label}</span>
-                <span className="font-mono font-bold text-zinc-950 dark:text-white">{slider.value} {slider.unit}</span>
+                <span className="font-mono font-bold text-zinc-950 dark:text-white">
+                  {weather ? `${slider.value} ${slider.unit}` : `— ${slider.unit}`}
+                </span>
               </div>
               <input
                 aria-label={`${slider.label} intensity`}
                 type="range"
                 min="0"
-                max={slider.max}
-                value={slider.value}
+                max={Math.ceil(Math.max(1, slider.threshold * 1.5, (numericValue(slider.value) || 0) * 1.2))}
+                value={slider.value ?? 0}
+                disabled={!weather || weatherLoading}
                 onChange={(event) => slider.set(Number(event.target.value))}
-                className="mt-5 w-full accent-[#ea580c] dark:accent-indigo-500"
+                className="mt-5 w-full accent-[#ea580c] dark:accent-[#f97316]"
               />
               <div className="mt-4 flex items-center justify-between text-[11px]">
-                <span className="text-zinc-500">Threshold &gt; {slider.threshold} {slider.unit}</span>
+                <span className="text-zinc-500">
+                  Threshold {operatorSymbol(slider.operator)} {Number.isFinite(slider.threshold) ? slider.threshold : "—"} {slider.unit}
+                </span>
                 <span className={`font-semibold ${slider.breached ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-400"}`}>
-                  {slider.breached ? "Triggered" : "Normal"}
+                  {!weather ? "Unavailable" : slider.breached ? "Triggered" : "Normal"}
                 </span>
               </div>
             </div>
@@ -165,8 +240,19 @@ const PayoutCalculator = ({ triggers }) => {
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Estimated payout preview</p>
               <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{triggerSummary}</p>
+              {weatherError && (
+                <button
+                  type="button"
+                  onClick={() => setRefreshKey((key) => key + 1)}
+                  className="mt-2 text-xs font-semibold text-[#c2410c] underline dark:text-orange-300"
+                >
+                  Retry live weather
+                </button>
+              )}
             </div>
-            <p className="font-mono text-4xl font-bold text-emerald-600 dark:text-emerald-400">₹{payout}</p>
+            <p className="font-mono text-4xl font-bold text-emerald-600 dark:text-emerald-400">
+              {weather ? `₹${payout}` : "—"}
+            </p>
           </div>
         </div>
       </div>
@@ -174,21 +260,17 @@ const PayoutCalculator = ({ triggers }) => {
   );
 };
 
-const FraudDefenseCards = () => {
-  const layers = [
-    ["01","GPS Integrity","Impossible travel, geofence drift, and mock-location checks.","35 pts"],
-    ["02","Behavior","Shift timing, account age, claim cadence, and device reuse.","35 pts"],
-    ["03","Network Graph","Shared IP, UPI, devices, and synchronized claim spikes.","30 pts"],
-    ["04","Cross-Check","Weather, traffic, and delivery activity corroboration.","Live"]
-  ];
+const FraudDefenseCards = ({ layers = [] }) => {
+  if (!layers.length) return null;
+
   return (
-    <section className="mt-20">
-      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-indigo-400">Explainable risk engine</p>
+    <section id="fraud-defenses" className="mt-20 scroll-mt-24">
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-orange-400">Explainable risk engine</p>
       <h2 className="mt-2 text-3xl font-bold text-zinc-950 dark:text-white">Fraud defenses</h2>
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {layers.map(([number,title,description,weight], index) => (
+        {layers.map((layer, index) => (
           <Motion.article
-            key={title}
+            key={layer.key}
             initial={{ opacity:0, y:10 }}
             whileInView={{ opacity:1, y:0 }}
             viewport={{ once:true, amount:0.15 }}
@@ -196,12 +278,18 @@ const FraudDefenseCards = () => {
             className="card-premium flex min-h-44 flex-col justify-between p-5"
           >
             <div className="flex items-center justify-between">
-              <span className="font-mono text-xs text-zinc-500">{number}</span>
-              <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#c2410c] dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">{weight}</span>
+              <span className="font-mono text-xs text-zinc-500">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#c2410c] dark:border-orange-500/20 dark:bg-orange-500/10 dark:text-orange-300">
+                {layer.cap} pts
+              </span>
             </div>
             <div className="mt-6">
-              <h3 className="text-lg font-bold text-zinc-950 dark:text-white">{title}</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{description}</p>
+              <h3 className="text-lg font-bold text-zinc-950 dark:text-white">{layer.label}</h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                {layer.description}
+              </p>
             </div>
           </Motion.article>
         ))}
@@ -213,41 +301,48 @@ const FraudDefenseCards = () => {
 const Landing = () => {
   const { isSignedIn, isAdmin } = useAuth();
   const { isDark } = useTheme();
-  const [meta, setMeta] = useState(null);
+  const { meta, loading: metaLoading, error: metaError, retry: retryMeta } = usePolicyMeta();
   const [previewEstimate, setPreviewEstimate] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [estimateLoading, setEstimateLoading] = useState(true);
+  const [estimateError, setEstimateError] = useState("");
+  const [estimateRetry, setEstimateRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
-    const loadMeta = async () => {
+    const loadEstimate = async () => {
+      if (!meta?.defaultCity || !meta?.defaultPlan) {
+        setEstimateLoading(metaLoading);
+        if (!metaLoading) setEstimateError("Live plan details are unavailable.");
+        return;
+      }
+      setEstimateLoading(true);
+      setEstimateError("");
       try {
-        const res = await api.get("/policies/meta");
-        if (!active) return;
-        setMeta(res.data);
-
-        if (res.data?.defaultCity && res.data?.defaultPlan) {
-          const estRes = await api.post("/policies/estimate-premium", {
-            city: res.data.defaultCity,
-            plan: res.data.defaultPlan
-          });
-          if (active) {
-            setPreviewEstimate(estRes.data);
-          }
-        }
+        const estRes = await api.post("/policies/estimate-premium", {
+          city: meta.defaultCity,
+          plan: meta.defaultPlan
+        });
+        if (active) setPreviewEstimate(estRes.data);
       } catch (err) {
-        console.error("[Landing] Failed to fetch live metadata:", err.message);
+        console.error("[Landing] Failed to fetch premium preview:", err.message);
+        if (active) {
+          setPreviewEstimate(null);
+          setEstimateError(err.response?.data?.message || "Live pricing API is unavailable.");
+        }
       } finally {
-        if (active) setLoading(false);
+        if (active) setEstimateLoading(false);
       }
     };
-    loadMeta();
+    loadEstimate();
     return () => {
       active = false;
     };
-  }, []);
+  }, [meta, metaLoading, estimateRetry]);
 
+  const loading = metaLoading;
   const plans = meta?.plans || [];
   const platforms = meta?.platforms || [];
+  const cities = meta?.cities || [];
   const triggerEntries = Object.entries(meta?.triggers || {});
   const citiesCount = meta?.cities?.length || 0;
   const defaultCity = meta?.cities?.find((city) => city.name === meta?.defaultCity);
@@ -261,6 +356,14 @@ const Landing = () => {
       <Navbar />
 
       <main className="mx-auto w-full max-w-7xl px-5 pb-20 pt-10 sm:px-6 lg:pt-16">
+        {metaError && (
+          <div className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+            <span>Unable to load current city and plan details.</span>
+            <button type="button" onClick={retryMeta} className="font-semibold underline">
+              Retry
+            </button>
+          </div>
+        )}
         {/* Hero */}
         <section className="hero-shell grid items-center gap-10 px-1 py-2 lg:grid-cols-[1.15fr_0.85fr] lg:gap-14 lg:px-2 lg:py-8">
           <div className="relative z-10">
@@ -308,7 +411,7 @@ const Landing = () => {
             <div className="mt-9 grid grid-cols-3 gap-4 border-t border-zinc-200/80 pt-7 dark:border-white/10 sm:max-w-lg">
               <div>
                 <p className="font-display tabular-nums text-2xl font-bold text-zinc-950 dark:text-white">
-                  {loading ? "—" : triggerEntries.length}
+                  {metaLoading || metaError ? "—" : triggerEntries.length}
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Triggers
@@ -316,7 +419,7 @@ const Landing = () => {
               </div>
               <div>
                 <p className="font-display tabular-nums text-2xl font-bold text-zinc-950 dark:text-white">
-                  {loading ? "—" : citiesCount}
+                  {metaLoading || metaError ? "—" : citiesCount}
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Cities
@@ -324,7 +427,7 @@ const Landing = () => {
               </div>
               <div>
                 <p className="font-display tabular-nums text-2xl font-bold text-zinc-950 dark:text-white">
-                  {loading ? "—" : plans.length}
+                  {metaLoading || metaError ? "—" : plans.length}
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Plans
@@ -352,16 +455,27 @@ const Landing = () => {
                   </div>
                 </div>
                 <span className="rounded-md border border-orange-200 bg-[#ea580c]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#fb923c]">
-                  Live
+                  {estimateLoading ? "Loading" : previewEstimate ? "Live" : "Unavailable"}
                 </span>
               </div>
 
-              {loading || !previewEstimate ? (
+              {estimateLoading ? (
                 <div className="space-y-4">
                   <div className="h-28 animate-pulse rounded-2xl bg-white/10" />
                   <div className="h-28 animate-pulse rounded-2xl bg-white/10" />
                 </div>
-              ) : (
+              ) : estimateError ? (
+                <div className="rounded-xl border border-rose-300/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+                  <p>{estimateError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setEstimateRetry((retry) => retry + 1)}
+                    className="mt-2 font-semibold underline"
+                  >
+                    Retry live pricing
+                  </button>
+                </div>
+              ) : previewEstimate ? (
                 <>
                   <RiskBadge
                     tier={previewEstimate.riskTier}
@@ -372,6 +486,8 @@ const Landing = () => {
                     tier={previewEstimate.riskTier}
                   />
                 </>
+              ) : (
+                <p className="text-sm text-zinc-300">Live pricing is unavailable.</p>
               )}
 
               <div className="grid grid-cols-2 gap-3 pt-1">
@@ -380,7 +496,7 @@ const Landing = () => {
                     Platforms
                   </p>
                   <p className="mt-1 text-xs leading-snug font-medium text-white">
-                    {platforms.length > 0 ? platforms.join(", ") : "Loading..."}
+                    {metaLoading ? "Loading..." : platforms.length > 0 ? platforms.join(", ") : "—"}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
@@ -396,7 +512,7 @@ const Landing = () => {
           </div>
         </section>
 
-        <LiveCityTicker />
+        {cities.length > 0 && <LiveCityTicker cities={cities} />}
 
         {/* Trust strip */}
         <section className="mt-16 grid gap-4 sm:grid-cols-3">
@@ -432,7 +548,7 @@ const Landing = () => {
         </section>
 
         {/* How it works */}
-        <section className="mt-20">
+        <section id="how-it-works" className="mt-20 scroll-mt-24">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-[#fb923c]">
               How it works
@@ -478,10 +594,14 @@ const Landing = () => {
           </div>
         </section>
 
-        <PayoutCalculator triggers={meta?.triggers} />
+        <PayoutCalculator
+          triggers={meta?.triggers}
+          cities={cities}
+          defaultCity={meta?.defaultCity}
+        />
 
         {/* Live Triggers Grid */}
-        <section className="mt-20">
+        <section id="live-triggers" className="mt-20 scroll-mt-24">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="max-w-2xl">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-[#fb923c]">
@@ -535,7 +655,7 @@ const Landing = () => {
           </div>
         </section>
 
-        <FraudDefenseCards />
+        <FraudDefenseCards layers={meta?.fraudLayers} />
 
         {/* Live Plans Preview */}
         <section className="mt-20">
@@ -677,13 +797,13 @@ const Landing = () => {
             <div className="flex flex-wrap gap-3">
               {isSignedIn ? (
                 isAdmin ? (
-                  <Link to="/admin" className="btn-emerald px-6 py-3 text-sm">
+                  <Link to="/admin" className="btn-primary px-6 py-3 text-sm">
                     Open console
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 ) : (
                   <>
-                    <Link to="/policy" className="btn-emerald px-6 py-3 text-sm">
+                    <Link to="/policy" className="btn-primary px-6 py-3 text-sm">
                       Buy a plan
                       <ArrowRight className="h-4 w-4" />
                     </Link>
@@ -696,7 +816,7 @@ const Landing = () => {
                   </>
                 )
               ) : (
-                <Link to="/register" className="btn-emerald px-6 py-3 text-sm">
+                <Link to="/register" className="btn-primary px-6 py-3 text-sm">
                   Get started
                   <ArrowRight className="h-4 w-4" />
                 </Link>
