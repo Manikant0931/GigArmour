@@ -13,13 +13,6 @@ const extractBearerToken = (req) => {
   return null;
 };
 
-/**
- * Attempts to authenticate using GigArmour's 15m app Access JWT + MongoDB Session.
- * Returns:
- * - { status: "ok", user, session, clerkId }
- * - { status: "expired" | "invalid", code, message }
- * - { status: "none" } (no bearer token, or token is not an app JWT — e.g. Clerk JWT)
- */
 const authenticateAppJwt = async (req) => {
   const token = extractBearerToken(req);
   if (!token) return { status: "none" };
@@ -29,7 +22,6 @@ const authenticateAppJwt = async (req) => {
     payload = verifyAccessToken(token);
   } catch (err) {
     if (err?.name === "TokenExpiredError") {
-      // Distinguish expired GigArmour JWT from a Clerk JWT by checking unverified issuer
       try {
         const parts = token.split(".");
         if (parts.length === 3) {
@@ -43,7 +35,6 @@ const authenticateAppJwt = async (req) => {
           }
         }
       } catch {
-        // Not a decodable JWT
       }
     }
     return { status: "none" };
@@ -74,7 +65,6 @@ const authenticateAppJwt = async (req) => {
     return { status: "invalid", code: "USER_NOT_FOUND", message: "User not found" };
   }
 
-  // Throttle DB activity updates to every 30s
   const lastMs = session.lastActivityAt ? new Date(session.lastActivityAt).getTime() : 0;
   if (nowMs - lastMs >= ACTIVITY_WRITE_THROTTLE_MS) {
     const now = new Date(nowMs);
@@ -93,9 +83,6 @@ const authenticateAppJwt = async (req) => {
   };
 };
 
-/**
- * Strictly requires a valid Clerk session (used on POST /api/auth/session exchange).
- */
 const requireClerkIdentity = (req, res, next) => {
   const { userId, sessionId } = getAuth(req);
   if (!userId) {
@@ -106,10 +93,6 @@ const requireClerkIdentity = (req, res, next) => {
   return next();
 };
 
-/**
- * Accepts a valid GigArmour app Access JWT (+ active MongoDB Session) OR falls back
- * to a verified Clerk session (used for /auth/me, /auth/onboarding before onboarding completes).
- */
 const requireClerkSession = async (req, res, next) => {
   try {
     const appAuth = await authenticateAppJwt(req);
@@ -135,10 +118,6 @@ const requireClerkSession = async (req, res, next) => {
   }
 };
 
-/**
- * Protects all application API routes. Verifies GigArmour Access JWT + active Session
- * (including admin 8h hard expiry & 20m idle timeout) or verified Clerk session fallback.
- */
 const requireAuth = async (req, res, next) => {
   try {
     const appAuth = await authenticateAppJwt(req);

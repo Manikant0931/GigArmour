@@ -1,11 +1,3 @@
-/**
- * High-accuracy browser geolocation helper.
- *
- * Instead of accepting the first stale/coarse cached reading from
- * getCurrentPosition(), this uses watchPosition() with maximumAge: 0 and
- * keeps the lowest-accuracy-radius fix until precision <= desiredAccuracy
- * or maxWaitMs elapses.
- */
 export const getAccurateLocation = ({
   desiredAccuracy = 100,
   maxWaitMs = 8000
@@ -71,7 +63,6 @@ export const getAccurateLocation = ({
         }
       },
       (error) => {
-        // Permission denied — fail immediately instead of waiting for timeout
         if (error.code === error.PERMISSION_DENIED) {
           if (settled) return;
           settled = true;
@@ -79,12 +70,10 @@ export const getAccurateLocation = ({
           reject(new Error("Geolocation permission denied"));
           return;
         }
-        // If we already captured at least one valid fix, use it
         if (bestPosition) {
           finishWithBest();
           return;
         }
-        // Wait for timer to expire before failing on transient POSITION_UNAVAILABLE
         if (error.code === error.TIMEOUT) {
           finishWithBest();
         }

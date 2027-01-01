@@ -138,7 +138,6 @@ const Navbar = () => {
         </nav>
       )}
 
-      {/* Compact mobile navigation row */}
       {isSignedIn && !isAdmin && (
         <nav className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-zinc-100 px-4 py-2 dark:border-zinc-800 md:hidden">
           <NavLink to="/dashboard" className={navLinkClass}>

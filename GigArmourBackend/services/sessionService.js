@@ -7,11 +7,11 @@ const { hashClientIp, fingerprintUserAgent } = require("../utils/fraudFingerprin
 const REFRESH_COOKIE_NAME = "ga_refresh";
 const ACCESS_TOKEN_EXPIRES_IN = "15m";
 const ACCESS_TOKEN_TTL_SEC = 15 * 60;
-const RIDER_SLIDING_MS = 14 * 24 * 60 * 60 * 1000; // 14 days sliding
-const RIDER_ABSOLUTE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days hard cap
-const ADMIN_ABSOLUTE_MS = 8 * 60 * 60 * 1000; // 8 hours hard cap
-const ADMIN_IDLE_TIMEOUT_MS = 20 * 60 * 1000; // 20 minutes idle
-const ADMIN_IDLE_WARNING_MS = 60 * 1000; // 60s countdown at minute 19
+const RIDER_SLIDING_MS = 14 * 24 * 60 * 60 * 1000;
+const RIDER_ABSOLUTE_MS = 30 * 24 * 60 * 60 * 1000;
+const ADMIN_ABSOLUTE_MS = 8 * 60 * 60 * 1000;
+const ADMIN_IDLE_TIMEOUT_MS = 20 * 60 * 1000;
+const ADMIN_IDLE_WARNING_MS = 60 * 1000;
 const MAX_PREVIOUS_HASHES = 20;
 
 const isProduction = process.env.NODE_ENV === "production";
@@ -80,14 +80,12 @@ const getRefreshCookieOptions = (role) => {
   };
 
   if (role === "rider") {
-    // Persistent 14-day sliding cookie for riders
     return {
       ...base,
       maxAge: RIDER_SLIDING_MS
     };
   }
 
-  // Browser session cookie for admins (no Max-Age / Expires)
   return base;
 };
 
@@ -210,7 +208,6 @@ const rotateRefreshSession = async ({
   const session = await Session.findOne({ tokenHash: presentedHash });
 
   if (!session) {
-    // Check whether this was a previously rotated refresh token (reuse attack!)
     const reused = await Session.findOne({ previousTokenHashes: presentedHash });
     if (reused) {
       await revokeSessionFamily(reused.familyId, "reuse_detected", nowMs);
@@ -244,7 +241,6 @@ const rotateRefreshSession = async ({
     throw makeSessionError("User no longer exists", "USER_NOT_FOUND", 401);
   }
 
-  // Rotate token hash and preserve previous hash history for reuse detection
   const nextRawRefreshToken = generateRefreshToken();
   const nextHash = hashToken(nextRawRefreshToken);
   const prevHistory = Array.isArray(session.previousTokenHashes)
@@ -256,11 +252,9 @@ const rotateRefreshSession = async ({
   session.role = user.role === "admin" ? "admin" : "rider";
 
   if (session.role === "rider") {
-    // Slide 14-day window capped by 30-day absolute max
     const absMs = new Date(session.absoluteExpiresAt).getTime();
     session.expiresAt = new Date(Math.min(nowMs + RIDER_SLIDING_MS, absMs));
   } else {
-    // Admin hard 8-hour cap never slides past absoluteExpiresAt
     session.expiresAt = session.absoluteExpiresAt;
   }
 

@@ -13,8 +13,8 @@ import api, {
 } from "../services/api";
 
 export const AUTH_CHANNEL_NAME = "gigarmour_auth";
-export const ADMIN_IDLE_TIMEOUT_MS = 20 * 60 * 1000; // 20 minutes
-export const ADMIN_WARNING_LEAD_MS = 60 * 1000; // 60s countdown at minute 19
+export const ADMIN_IDLE_TIMEOUT_MS = 20 * 60 * 1000;
+export const ADMIN_WARNING_LEAD_MS = 60 * 1000;
 export const ADMIN_WARNING_AT_MS = ADMIN_IDLE_TIMEOUT_MS - ADMIN_WARNING_LEAD_MS;
 const ADMIN_ACTIVITY_BROADCAST_THROTTLE_MS = 15 * 1000;
 const ADMIN_SERVER_PING_THROTTLE_MS = 60 * 1000;
@@ -34,7 +34,6 @@ const writeSignedOutFlag = (signedOut) => {
     if (signedOut) localStorage.setItem(SIGNED_OUT_FLAG_KEY, "1");
     else localStorage.removeItem(SIGNED_OUT_FLAG_KEY);
   } catch {
-    // Ignore storage errors
   }
 };
 
@@ -64,14 +63,12 @@ export const AuthProvider = ({ children }) => {
     useClerkAuth();
   const { user: clerkUser } = useUser();
 
-  // status: 'loading' | 'authenticated' | 'unauthenticated'
   const [status, setStatus] = useState("loading");
   const [user, setUser] = useState(null);
   const [isOnboarded, setIsOnboarded] = useState(false);
   const [sessionMeta, setSessionMeta] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
 
-  // Admin idle countdown state
   const [idleWarningOpen, setIdleWarningOpen] = useState(false);
   const [idleSecondsLeft, setIdleSecondsLeft] = useState(60);
   const [extendingSession, setExtendingSession] = useState(false);
@@ -97,7 +94,6 @@ export const AuthProvider = ({ children }) => {
     try {
       channelRef.current?.postMessage({ type, ...payload, ts: Date.now() });
     } catch {
-      // BroadcastChannel unsupported or closed
     }
   }, []);
 
@@ -149,7 +145,6 @@ export const AuthProvider = ({ children }) => {
       if (loggingOutRef.current) return;
       loggingOutRef.current = true;
 
-      // Prevent any automatic silent refresh / auto-login until the user signs in again
       writeSignedOutFlag(true);
 
       if (!fromBroadcast) {
@@ -157,7 +152,6 @@ export const AuthProvider = ({ children }) => {
         try {
           await api.post("/auth/logout");
         } catch {
-          // Best-effort server revocation
         }
       }
 
@@ -194,7 +188,6 @@ export const AuthProvider = ({ children }) => {
     [broadcast, clearLocalAuthState, clerkSignedIn, clerkSignOut]
   );
 
-  // Register BroadcastChannel for cross-tab sync
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return undefined;
 
@@ -230,7 +223,6 @@ export const AuthProvider = ({ children }) => {
     };
   }, [performLogout]);
 
-  // Wire single-flight refresh handler & auth failure handler into Axios client
   const refreshSessionToken = useCallback(
     async ({ extendActivity = true } = {}) => {
       const response = await api.post("/auth/refresh", { extendActivity });
@@ -273,7 +265,6 @@ export const AuthProvider = ({ children }) => {
     };
   }, [refreshSessionToken, performLogout]);
 
-  // Restore an app session only after Clerk confirms the identity session.
   useEffect(() => {
     if (!clerkLoaded || bootedRef.current) return;
     bootedRef.current = true;
@@ -290,7 +281,6 @@ export const AuthProvider = ({ children }) => {
         if (cancelled) return;
         applyAuthenticatedPayload(res.data, { emitRefresh: false });
       } catch {
-        // Silent refresh failed — we'll check Clerk session exchange once Clerk loads
         if (!cancelled) {
           setStatus((prev) => (prev === "loading" ? "checking_clerk" : prev));
         }
@@ -303,8 +293,6 @@ export const AuthProvider = ({ children }) => {
     };
   }, [applyAuthenticatedPayload, clerkLoaded, clerkSignedIn]);
 
-  // Exchange Clerk session ONLY when the user has not explicitly signed out
-  // (or when they actively complete a new sign-in on /login or /register)
   useEffect(() => {
     if (!clerkLoaded) return;
 
@@ -329,7 +317,6 @@ export const AuthProvider = ({ children }) => {
     if (loggingOutRef.current) return;
 
     if (!clerkSignedIn) {
-      // Once Clerk confirms signed out, clear guard so a future login proceeds normally
       if (readSignedOutFlag()) {
         writeSignedOutFlag(false);
       }
@@ -339,7 +326,6 @@ export const AuthProvider = ({ children }) => {
       return;
     }
 
-    // Never silently re-login if the user explicitly signed out
     if (readSignedOutFlag()) {
       if (status === "checking_clerk") {
         setStatus("unauthenticated");
@@ -387,14 +373,11 @@ export const AuthProvider = ({ children }) => {
     };
   }, [status, clerkLoaded, clerkSignedIn, clerkSessionId, getToken, applyAuthenticatedPayload, performLogout]);
 
-  // Admin-only 20-minute idle tracker (with 60s countdown modal at minute 19)
-  // Riders deliberately have NO idle timer and stay logged in persistently.
   const recordAdminActivity = useCallback(() => {
     if (status !== "authenticated" || !isAdmin) return;
     const now = Date.now();
     const elapsed = now - lastActiveAtRef.current;
 
-    // Do not auto-dismiss the warning modal on stray mousemove — only via Stay Signed In or API/click
     if (elapsed >= ADMIN_WARNING_AT_MS) {
       return;
     }
@@ -500,7 +483,6 @@ export const AuthProvider = ({ children }) => {
         setIsOnboarded(Boolean(onboarded));
       }
     } catch {
-      // Errors handled by Axios 401 interceptor
     } finally {
       setProfileLoading(false);
     }
@@ -511,7 +493,6 @@ export const AuthProvider = ({ children }) => {
     [performLogout]
   );
 
-  // Treat 'checking_clerk' as loading to prevent login flicker
   const effectiveStatus = status === "checking_clerk" ? "loading" : status;
 
   const value = {

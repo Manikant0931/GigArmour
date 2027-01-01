@@ -221,7 +221,6 @@ const Dashboard = () => {
           }
         />
 
-        {/* Top Hero Grid */}
         <section className="grid gap-6 lg:grid-cols-[1.45fr_0.55fr]">
           <div className="card-premium overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 px-6 py-5 dark:border-white/10 sm:px-7">
@@ -395,7 +394,6 @@ const Dashboard = () => {
             </div>
           </div>
 
-          {/* Risk Profile Card */}
           <div className="card-premium flex flex-col justify-between p-6 dark:border-zinc-800 dark:bg-[#0f1115]">
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
@@ -453,7 +451,6 @@ const Dashboard = () => {
           </div>
         </section>
 
-        {/* Active Coverage & Live Weather Check */}
         <section className="card-premium overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 px-6 py-5 dark:border-white/10 sm:px-7">
             <div>

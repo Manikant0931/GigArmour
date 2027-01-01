@@ -5,7 +5,6 @@ const claimSchema = new mongoose.Schema(
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     policyId: { type: mongoose.Schema.Types.ObjectId, ref: "Policy", required: true },
 
-    // Trigger identification
     triggerType: {
       type: String,
       enum: [
@@ -35,14 +34,11 @@ const claimSchema = new mongoose.Schema(
     thresholdSnapshot: { type: mongoose.Schema.Types.Mixed },
     weatherSnapshot: { type: mongoose.Schema.Types.Mixed },
 
-    // Deduplication
     dedupKey: { type: String, index: true, sparse: true },
 
-    // Claim amount
     claimAmount: { type: Number, required: true },
-    payoutAmount: { type: Number }, // backwards-compat alias for claimAmount
+    payoutAmount: { type: Number },
 
-    // Adjudication status (claim lifecycle)
     status: {
       type: String,
       enum: [
@@ -61,7 +57,6 @@ const claimSchema = new mongoose.Schema(
       index: true
     },
 
-    // Payout disbursement status (manual admin transfer)
     paymentStatus: {
       type: String,
       enum: [
@@ -101,12 +96,10 @@ const claimSchema = new mongoose.Schema(
       pendingReleaseAt: { type: Date }
     },
 
-    // Fraud risk scoring (0-100)
     fraudRiskScore: { type: Number, min: 0, max: 100, index: true },
-    riskScore: { type: Number, min: 0, max: 100 }, // backwards-compat alias
-    fraudFlags: [{ type: String }], // human-readable flag summaries
+    riskScore: { type: Number, min: 0, max: 100 },
+    fraudFlags: [{ type: String }],
 
-    // Structured fraud assessment (internal, sanitized for rider responses)
     fraudAssessment: {
       layerScores: {
         gps: { type: Number, default: 0 },
@@ -167,7 +160,6 @@ const claimSchema = new mongoose.Schema(
       }
     ],
 
-    // Appeal tracking
     appeal: {
       isAppealed: { type: Boolean, default: false },
       reason: { type: String },
@@ -183,7 +175,6 @@ const claimSchema = new mongoose.Schema(
       adminNote: { type: String }
     },
 
-    // Status transition timeline (append-only)
     statusHistory: [
       {
         status: { type: String, required: true },
@@ -199,7 +190,6 @@ const claimSchema = new mongoose.Schema(
       }
     ],
 
-    // Payout identifiers
     razorpayPayoutId: { type: String },
     payoutSentAt: { type: Date },
     utr: { type: String, default: null }
@@ -207,13 +197,11 @@ const claimSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Indexes for common queries
 claimSchema.index({ userId: 1, status: 1 });
 claimSchema.index({ status: 1, createdAt: -1 });
 claimSchema.index({ riderId:1, triggerEventId:1 }, { unique:true, sparse:true });
 claimSchema.index({ cityId:1, status:1, createdAt:-1 }, { sparse:true });
 claimSchema.index({ ipHash: 1, createdAt: -1 });
 claimSchema.index({ deviceFingerprint: 1, createdAt: -1 });
-// Indexes for admin query patterns (fraudRiskScore is already indexed on the field)
 
 module.exports = mongoose.model("Claim", claimSchema);

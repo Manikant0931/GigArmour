@@ -57,13 +57,6 @@ const getBaseWeeklyPremium = (riskTier) => {
   return BASE_WEEKLY_PREMIUM_BY_TIER[riskTier] || BASE_WEEKLY_PREMIUM_BY_TIER.medium;
 };
 
-/**
- * Calculate a structured, itemized premium quote for a rider's RiskProfile + plan.
- *
- * @param {Object} riskProfile - The rider's RiskProfile document
- * @param {string} planKey - The plan key ('bronze' | 'silver' | 'diamond')
- * @returns {Object} Itemized quote object
- */
 const calculatePremiumQuote = async (riskProfile, planKey) => {
   const plan = getPlanByKey(planKey);
   if (!plan) {
@@ -120,12 +113,6 @@ const calculatePremiumQuote = async (riskProfile, planKey) => {
   };
 };
 
-/**
- * Calculate and persist a risk profile for a user.
- *
- * @param {string} userId - The user's MongoDB ObjectId
- * @returns {Object} The saved RiskProfile document
- */
 const calculateRiskProfile = async (userId) => {
   const user = await User.findById(userId);
   if (!user) {

@@ -1,4 +1,3 @@
-# Environment variables (NEVER commit sensitive credentials)
 .env
 .env.*
 !.env.example
@@ -9,7 +8,6 @@
 .npmrc
 .vercel/
 
-# Node.js
 node_modules/
 npm-debug.log*
 yarn-debug.log*
@@ -17,11 +15,9 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Logs
 logs
 *.log
 
-# IDE & Editor
 .vscode/
 .idea/
 *.swp
@@ -29,15 +25,12 @@ logs
 *~
 *.sublime-workspace
 
-# OS files
 .DS_Store
 Thumbs.db
 
-# Build outputs
 dist/
 build/
 
-# Misc
 .env.*.swp
 
 .vercel

@@ -184,7 +184,6 @@ const authController = {
       const ipAddress = getClientIp(req);
       const userAgent = req.headers["user-agent"] || null;
 
-      // Clear any previous session cookie family on re-login
       const oldToken = req.cookies?.[REFRESH_COOKIE_NAME];
       if (oldToken) {
         await revokeSessionByToken(oldToken, "replaced_by_new_login").catch(() => {});
@@ -417,7 +416,6 @@ const authController = {
         });
       }
 
-      // Fetch verified user details from Clerk (never trust client-submitted email)
       let clerkUser;
       try {
         clerkUser = await clerkClient.users.getUser(clerkId);
@@ -434,7 +432,6 @@ const authController = {
           ? `${clerkUser.firstName} ${clerkUser.lastName}`
           : clerkUser.username || email || "Rider");
 
-      // Upsert by clerkId, or link an existing legacy account matching verified Clerk email
       let existingUser = await User.findOne({ clerkId });
       if (!existingUser && email) {
         existingUser = await User.findOne({ email });
@@ -474,7 +471,6 @@ const authController = {
             createdAt: new Date()
           });
 
-      // Create or update RiskProfile for the rider
       let riskProfile = await RiskProfile.findOne({ userId: user._id });
       if (!riskProfile) {
         riskProfile = await premiumEngine.calculateRiskProfile(user._id);

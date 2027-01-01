@@ -110,7 +110,6 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
       />
 
       <div className="relative z-10 flex h-full w-full max-w-3xl flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-[#121418]">
-        {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
           <div className="flex min-w-0 items-center gap-3.5">
             {u?.avatarUrl ? (
@@ -184,7 +183,6 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
           </div>
         </div>
 
-        {/* Body */}
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {loading ? (
             <div className="space-y-3">
@@ -196,7 +194,6 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
             <p className="text-sm text-zinc-500">User record not found.</p>
           ) : (
             <>
-              {/* Financial & Activity KPI Strip */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 <MiniKpi label="Logins" value={u.loginCount || loginLogs.length || 0} />
                 <MiniKpi label="Policies" value={summary?.totalPolicies || 0} />
@@ -205,7 +202,6 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
                 <MiniKpi label="Paid Out" value={`₹${summary?.totalPaidOut || 0}`} />
               </div>
 
-              {/* Identity & Contact + Login Telemetry */}
               <div className="grid gap-4 md:grid-cols-2">
                 <section className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
                   <h3 className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -327,7 +323,6 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
                 </section>
               </div>
 
-              {/* Login History */}
               <section className="rounded-xl border border-zinc-200 overflow-hidden dark:border-zinc-800">
                 <div className="flex items-center justify-between border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 dark:border-zinc-800 dark:bg-[#0b0c0e]">
                   <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
@@ -373,7 +368,6 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
                 )}
               </section>
 
-              {/* Policies & Razorpay Payments */}
               <section className="rounded-xl border border-zinc-200 overflow-hidden dark:border-zinc-800">
                 <div className="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 dark:border-zinc-800 dark:bg-[#0b0c0e]">
                   <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
@@ -421,7 +415,6 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
                 )}
               </section>
 
-              {/* Claims History */}
               <section className="rounded-xl border border-zinc-200 overflow-hidden dark:border-zinc-800">
                 <div className="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 dark:border-zinc-800 dark:bg-[#0b0c0e]">
                   <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
@@ -473,7 +466,6 @@ const UserDetailDrawer = ({ userId, onClose, onRoleUpdated }) => {
                 )}
               </section>
 
-              {/* Admin Audit Logs for this user */}
               {auditLogs.length > 0 && (
                 <section className="rounded-xl border border-zinc-200 overflow-hidden dark:border-zinc-800">
                   <div className="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 dark:border-zinc-800 dark:bg-[#0b0c0e]">

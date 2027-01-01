@@ -76,7 +76,6 @@ const Onboarding = () => {
       try {
         detected = await reverseGeocode(lat, lon);
       } catch {
-        // Coordinates captured even if reverse geocode is unavailable
       }
       const resolved = detected.city
         ? resolveSupportedCity({
@@ -231,7 +230,6 @@ const Onboarding = () => {
         try {
           await clerkUser.setProfileImage({ file: avatarFile });
         } catch {
-          // Fallback dataUrl is still saved in MongoDB
         }
       }
 
@@ -295,7 +293,6 @@ const Onboarding = () => {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6 p-7">
-            {/* Avatar Upload + Full Name */}
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
               <div className="relative shrink-0">
                 {avatarPreview ? (
@@ -345,7 +342,6 @@ const Onboarding = () => {
               </div>
             </div>
 
-            {/* Platform */}
             <div>
               <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
                 Delivery Platform
@@ -379,7 +375,6 @@ const Onboarding = () => {
               )}
             </div>
 
-            {/* Rider Details */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-sm font-medium text-zinc-800 dark:text-zinc-200">
@@ -514,7 +509,6 @@ const Onboarding = () => {
               </div>
             </div>
 
-            {/* Automatic GPS Location Status (no manual lat/lon inputs) */}
             <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#0b0c0e]">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5">

@@ -8,14 +8,12 @@ const api = axios.create({
   withCredentials: true
 });
 
-// In-memory access token ONLY — never stored in localStorage or sessionStorage
 let inMemoryAccessToken = null;
 let fallbackClerkTokenGetter = null;
 let refreshHandler = null;
 let authFailureHandler = null;
 let activityHandler = null;
 
-// Single-flight refresh queue state
 let inFlightRefreshPromise = null;
 
 export const setAccessToken = (token) => {
@@ -44,7 +42,6 @@ export const setActivityHandler = (fn) => {
   activityHandler = fn;
 };
 
-// Backwards-compatible alias
 export const setSessionExpiredHandler = (fn) => {
   authFailureHandler = fn;
 };
@@ -68,7 +65,6 @@ api.interceptors.request.use(async (config) => {
           config.headers.Authorization = `Bearer ${clerkToken}`;
         }
       } catch {
-        // Proceed without Authorization header
       }
     }
   }
@@ -77,7 +73,6 @@ api.interceptors.request.use(async (config) => {
     try {
       activityHandler();
     } catch {
-      // Never block outgoing requests
     }
   }
 
@@ -107,7 +102,6 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Hard server-side invalidations — do not retry refresh
     if (
       ["TOKEN_REUSE_DETECTED", "SESSION_REVOKED", "SESSION_IDLE_TIMEOUT", "SESSION_ABSOLUTE_EXPIRED"].includes(
         code

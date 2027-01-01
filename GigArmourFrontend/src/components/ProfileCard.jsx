@@ -157,7 +157,6 @@ const ProfileCard = ({ profileUser, onProfileUpdated }) => {
             </div>
           </div>
 
-          {/* Payout Destination Summary */}
           <div className="w-full shrink-0 border-t border-zinc-200 pt-4 dark:border-zinc-800 lg:w-80 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
@@ -333,7 +332,6 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
         try {
           await clerkUser.setProfileImage({ file: avatarFile });
         } catch {
-          // MongoDB avatarUrl fallback still saves
         }
       }
 

@@ -82,7 +82,6 @@ const weatherController = {
 
       const summary = await weatherService.simulateWeatherEvent(canonicalCity.name, condition, Number(value));
       
-      // FIX #4: Return detailed response with diagnostics
       const response = {
         message: "Weather simulation completed",
         simulation: {
@@ -101,7 +100,6 @@ const weatherController = {
         }
       };
 
-      // Add diagnostics if no claims created
       if (summary.claimsCreated === 0 && summary.warning) {
         response.diagnostics = {
           warning: summary.warning,
@@ -114,12 +112,10 @@ const weatherController = {
         };
       }
 
-      // Include claimed users if any
       if (summary.claimedUsers && summary.claimedUsers.length > 0) {
         response.results.claimedUsers = summary.claimedUsers;
       }
 
-      // Audit log for trigger simulation
       await logAdminAction({
         req,
         action: "TRIGGER_SIMULATION",
@@ -146,7 +142,6 @@ const weatherController = {
   },
   getActivePolicyCities: async (req, res) => {
     try {
-      // Allow any authenticated user to see active cities (not admin-only)
       if (!req.user?.id) {
         return res.status(401).json({ message: "Unauthorized" });
       }
@@ -186,7 +181,6 @@ const weatherController = {
           activePolicies: cityUserCount[city.name] || 0
         }))
         .sort((a, b) => {
-          // Sort active cities first, then alphabetically
           if (a.isActive !== b.isActive) return b.isActive - a.isActive;
           return a.name.localeCompare(b.name);
         });

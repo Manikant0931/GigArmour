@@ -70,7 +70,6 @@ const adminAuditLogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Indexes for common admin audit queries
 adminAuditLogSchema.index({ adminId: 1, createdAt: -1 });
 adminAuditLogSchema.index({ action: 1, createdAt: -1 });
 adminAuditLogSchema.index({ targetType: 1, targetId: 1 });

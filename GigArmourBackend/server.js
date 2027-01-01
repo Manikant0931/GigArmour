@@ -35,25 +35,22 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" }
 }));
 
-// CORS Configuration for production
 const allowedOrigins = [
-  'http://localhost:5173',     // Local development
-  'http://127.0.0.1:5173',     // Local Vite loopback
-  'http://localhost:5174',     // Alternative Vite port
-  'http://127.0.0.1:5174',     // Vite loopback on alternate port
-  'http://localhost:3000',      // Alternative local dev
-  'http://localhost:5175',      // Alternative Vite port
-  'http://localhost:5176',      // Alternative Vite port
-  process.env.FRONTEND_URL,     // Vercel frontend URL (set in Railway env)
-  /^https:\/\/.*\.vercel\.app$/ // Vercel preview deployments
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
+  'http://localhost:3000',
+  'http://localhost:5175',
+  'http://localhost:5176',
+  process.env.FRONTEND_URL,
+  /^https:\/\/.*\.vercel\.app$/
 ].filter(Boolean);
 
 const corsOptions = {
   origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or node-cron)
     if (!origin) return callback(null, true);
     
-    // Check if origin is allowed
     const isAllowed = allowedOrigins.some(allowed => {
       if (allowed instanceof RegExp) {
         return allowed.test(origin);
@@ -79,7 +76,6 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(cookieParser());
 
-// Ensure DB connection & seed migration once per serverless cold start
 let seededOnce = false;
 const ensureDB = async () => {
   await connectDB();
@@ -120,7 +116,6 @@ app.use(async (req, res, next) => {
   }
 });
 
-// Health check endpoint - for Vercel/Railway monitoring
 app.get("/", (req, res) => {
   res.json({ 
     status: "GigArmour backend running",
@@ -130,7 +125,6 @@ app.get("/", (req, res) => {
   });
 });
 
-// Health check with database status
 app.get("/health", (req, res) => {
   const dbStatus = require("mongoose").connection.readyState;
   res.json({
@@ -140,10 +134,8 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Handle preflight requests for all routes
 app.options(/.*/, cors(corsOptions));
 
-// Clerk authentication middleware (global, before all /api/* routes)
 app.use(clerkMiddleware());
 
 app.use("/api", generalLimiter);

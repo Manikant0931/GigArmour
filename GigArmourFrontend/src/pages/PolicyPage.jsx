@@ -550,7 +550,6 @@ const PolicyPage = () => {
                   </div>
                 </section>
 
-                {/* All Plans Reference */}
                 <section className="card-premium p-6 sm:p-7">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -596,7 +595,6 @@ const PolicyPage = () => {
                 </section>
               </>
             ) : (
-              /* Buy a Weekly Plan section with real Razorpay Checkout */
               <section className="card-premium p-6 sm:p-8 space-y-6">
                 <div>
                   <h2 className="text-xl font-bold text-zinc-950 dark:text-white">
@@ -674,7 +672,6 @@ const PolicyPage = () => {
                   })}
                 </div>
 
-                {/* Auto-Detected Location */}
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 dark:border-zinc-800 dark:bg-[#0b0c0e]">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#ea580c]" />
@@ -752,7 +749,6 @@ const PolicyPage = () => {
                   </div>
                 </div>
 
-                {/* Live Trigger Payout Preview */}
                 {coverageRows.length > 0 && (
                   <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#0b0c0e]">
                     <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-zinc-500">
@@ -833,7 +829,6 @@ const PolicyPage = () => {
               </section>
             )}
 
-            {/* Policy & Payment History */}
             {policyHistory.length > 0 && (
               <section className="card-premium overflow-hidden">
                 <div className="flex items-center gap-2 border-b border-zinc-100 px-6 py-4 dark:border-zinc-800">

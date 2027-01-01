@@ -364,7 +364,6 @@ const Landing = () => {
             </button>
           </div>
         )}
-        {/* Hero */}
         <section className="hero-shell grid items-center gap-10 px-1 py-2 lg:grid-cols-[1.15fr_0.85fr] lg:gap-14 lg:px-2 lg:py-8">
           <div className="relative z-10">
             <div className="inline-flex items-center gap-2 rounded-full border border-zinc-300/90 bg-white/90 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200">
@@ -436,7 +435,6 @@ const Landing = () => {
             </div>
           </div>
 
-          {/* Live Preview Card */}
           <div className="card-dark p-6 sm:p-7">
             <div className="relative z-10 flex flex-col gap-4">
               <div className="flex items-center justify-between">
@@ -514,7 +512,6 @@ const Landing = () => {
 
         {cities.length > 0 && <LiveCityTicker cities={cities} />}
 
-        {/* Trust strip */}
         <section className="mt-16 grid gap-4 sm:grid-cols-3">
           {[
             {
@@ -547,7 +544,6 @@ const Landing = () => {
           ))}
         </section>
 
-        {/* How it works */}
         <section id="how-it-works" className="mt-20 scroll-mt-24">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-[#fb923c]">
@@ -600,7 +596,6 @@ const Landing = () => {
           defaultCity={meta?.defaultCity}
         />
 
-        {/* Live Triggers Grid */}
         <section id="live-triggers" className="mt-20 scroll-mt-24">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="max-w-2xl">
@@ -657,7 +652,6 @@ const Landing = () => {
 
         <FraudDefenseCards layers={meta?.fraudLayers} />
 
-        {/* Live Plans Preview */}
         <section className="mt-20">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-[#fb923c]">
@@ -763,7 +757,6 @@ const Landing = () => {
                               try {
                                 sessionStorage.setItem("gigarmour_pending_plan", plan.name);
                               } catch {
-                                // ignore storage errors
                               }
                             }
                           }}
@@ -783,7 +776,6 @@ const Landing = () => {
           </div>
         </section>
 
-        {/* Bottom CTA */}
         <section className="card-dark mt-20 p-8 sm:p-10">
           <div className="relative z-10 flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-xl">

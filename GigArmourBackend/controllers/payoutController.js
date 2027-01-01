@@ -4,7 +4,6 @@ const Claim = require("../models/Claim");
 const { logAdminAction } = require("../services/auditLogService");
 
 const payoutController = {
-  /* -------- Rider: save UPI / bank details for manual admin transfer -------- */
   updateUpiDetails: async (req, res) => {
     try {
       const rawUpi = typeof req.body?.upiId === "string" ? req.body.upiId.trim() : "";
@@ -74,7 +73,6 @@ const payoutController = {
       req.user.preferredPayoutMethod = preferredPayoutMethod;
       await req.user.save();
 
-      // Update any previously approved claims flagged as awaiting_upi so admin sees them ready to pay manually
       const updateResult = await Claim.updateMany(
         {
           userId: req.user._id,
@@ -114,7 +112,6 @@ const payoutController = {
     }
   },
 
-  /* -------- Admin: record a manual payout & mark claim as Paid -------- */
   markClaimPaid: async (req, res) => {
     try {
       if (req.user.role !== "admin") {

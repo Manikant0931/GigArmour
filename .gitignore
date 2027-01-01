@@ -1,4 +1,3 @@
-# Environment variables & secrets (NEVER commit)
 .env*
 !.env.example
 *.pem
@@ -7,16 +6,13 @@
 *.pfx
 .npmrc
 
-# Dependencies
 node_modules/
 
-# Build outputs
 dist/
 dist-ssr/
 build/
 coverage/
 
-# Logs
 logs/
 *.log
 npm-debug.log*
@@ -24,7 +20,6 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Test and browser artifacts
 playwright-report/
 test-results/
 e2e-results/
@@ -34,7 +29,6 @@ e2e/screenshots/
 *.trace
 *.webm
 
-# OS & Editor files
 .DS_Store
 Thumbs.db
 .vscode/
@@ -45,6 +39,5 @@ Thumbs.db
 *.tmp
 *.temp
 .vercel/
-
 
 notes.txt

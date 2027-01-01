@@ -17,7 +17,6 @@ const getInitialTheme = () => {
       return "dark";
     }
   } catch {
-    // Ignore storage access failures
   }
   return "light";
 };
@@ -35,7 +34,6 @@ export const ThemeProvider = ({ children }) => {
     try {
       localStorage.setItem(STORAGE_KEY, theme);
     } catch {
-      // Ignore storage access failures
     }
   }, [theme]);
 

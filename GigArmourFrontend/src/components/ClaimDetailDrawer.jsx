@@ -259,7 +259,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
             <p className="text-sm text-zinc-600 dark:text-zinc-400">Claim not found.</p>
           ) : (
             <>
-              {/* Key Metrics */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-[#0b0c0e]">
                   <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
@@ -301,7 +300,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 </div>
               </div>
 
-              {/* Rider Payout Destination for Manual Transfer */}
               <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -386,7 +384,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 )}
               </div>
 
-              {/* Weather Evidence */}
               <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Weather Trigger Evidence
@@ -407,7 +404,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 </div>
               </div>
 
-              {/* 4-Layer Fraud Assessment */}
               <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="h-4 w-4 text-zinc-700 dark:text-zinc-300" />
@@ -528,7 +524,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 )}
               </div>
 
-              {/* Appeal Context */}
               {claim.appeal?.isAppealed && (
                 <div className="rounded-xl border border-zinc-300 bg-zinc-100 p-4 dark:border-zinc-700 dark:bg-zinc-500/10">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200">
@@ -545,7 +540,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 </div>
               )}
 
-              {/* Fund Approval & Manual Payout Status */}
               <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Approval &amp; Manual Payout Status
@@ -614,7 +608,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 </div>
               </div>
 
-              {/* Manual Payout Recording Form (only after Admin Approval) */}
               {canMarkPaid && (
                 <form
                   onSubmit={handleMarkPaid}
@@ -695,7 +688,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 </form>
               )}
 
-              {/* Status History */}
               {claim.statusHistory?.length > 0 && (
                 <div>
                   <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -721,7 +713,6 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                 </div>
               )}
 
-              {/* Fund Approval Form */}
               {canAdjudicate && (
                 <div className="rounded-xl border border-zinc-300 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-[#0b0c0e]">
                   <h3 className="text-sm font-bold text-zinc-950 dark:text-white">

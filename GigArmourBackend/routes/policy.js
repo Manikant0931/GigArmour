@@ -6,12 +6,10 @@ const { validate, createOrderSchema, manualPaymentSchema } = require("../middlew
 
 const router = express.Router();
 
-// Public routes - no authentication needed
 router.get("/meta", policyController.getMeta);
 router.get("/plans", policyController.getAvailablePlans);
 router.post("/estimate-premium", policyController.estimatePremium);
 
-// Protected routes
 router.post("/create-order", strictLimiter, requireAuth, validate(createOrderSchema), policyController.createOrder);
 router.post("/verify-payment", requireAuth, policyController.verifyPayment);
 router.post("/manual-payment", strictLimiter, requireAuth, validate(manualPaymentSchema), policyController.submitManualPayment);

@@ -93,7 +93,6 @@ const policySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Prevent multiple active policies for the same user in the same week
 policySchema.index({ userId: 1, weekStartDate: 1 }, { unique: true });
 policySchema.index(
   { userId: 1 },
@@ -106,7 +105,6 @@ policySchema.index(
   }
 );
 
-// Index for querying active policies by user
 policySchema.index({ userId: 1, status: 1, weekEndDate: 1 });
 
 module.exports = mongoose.model("Policy", policySchema);

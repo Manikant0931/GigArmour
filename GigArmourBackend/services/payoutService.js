@@ -59,10 +59,6 @@ const getManualPayoutLimit = (claim, now = new Date()) => {
   };
 };
 
-/**
- * Records a manual payout performed outside the app by an administrator.
- * No automatic RazorpayX / bank transfers are ever initiated.
- */
 const recordManualPayout = async (claimOrId, { amount, mode, utr, note, adminUser }) => {
   const claim =
     typeof claimOrId === "object"

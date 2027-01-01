@@ -1,11 +1,3 @@
-/**
- * Canonical plan definitions — Single source of truth for all GigArmour insurance plans.
- *
- * All multipliers, thresholds, and payouts are defined here once.
- * The database PolicyPlan collection is synced from this file via upsert on startup.
- * Frontend must render strictly from backend API responses; no hardcoded plan data.
- */
-
 const SILVER_TRIGGERS = {
   heavy_rain: {
     threshold: 100,

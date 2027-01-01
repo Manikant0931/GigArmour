@@ -37,7 +37,6 @@ const sanitizeBank = (bank) =>
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const adminController = {
-  /* -------- Complete Rider & Operations Analytics -------- */
   getOverview: async (_req, res) => {
     try {
       const overview = await adminAnalyticsService.getOverview();
@@ -48,7 +47,6 @@ const adminController = {
     }
   },
 
-  /* -------- Complete Enriched User & Rider Directory -------- */
   listUsers: async (req, res) => {
     try {
       const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
@@ -382,7 +380,6 @@ const adminController = {
     }
   },
 
-  /* -------- Deep Single-User / Rider Dossier -------- */
   getUserDetail: async (req, res) => {
     try {
       const { userId } = req.params;
@@ -450,7 +447,6 @@ const adminController = {
     }
   },
 
-  /* -------- Login Activity Feed -------- */
   listLoginLogs: async (req, res) => {
     try {
       const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
@@ -498,7 +494,6 @@ const adminController = {
     }
   },
 
-  /* -------- Policies & Razorpay Payments Ledger -------- */
   listPolicies: async (req, res) => {
     try {
       const page = Math.max(parseInt(req.query.page, 10) || 1, 1);

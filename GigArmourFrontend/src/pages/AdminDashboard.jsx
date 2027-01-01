@@ -148,7 +148,6 @@ const AdminDashboard = () => {
   const platforms = meta?.platforms || [];
   const [refreshing, setRefreshing] = useState(false);
 
-  // Claims tab state
   const [claims, setClaims] = useState([]);
   const [claimsPagination, setClaimsPagination] = useState(() => ({
     page: readPageParam("c_page"),
@@ -172,7 +171,6 @@ const AdminDashboard = () => {
   const [bulkNote, setBulkNote] = useState("");
   const [inspectClaimId, setInspectClaimId] = useState(null);
 
-  // Users tab state
   const [users, setUsers] = useState([]);
   const [usersPagination, setUsersPagination] = useState(() => ({
     page: readPageParam("u_page"),
@@ -192,7 +190,6 @@ const AdminDashboard = () => {
   }));
   const [inspectUserId, setInspectUserId] = useState(null);
 
-  // Logins tab state
   const [loginLogs, setLoginLogs] = useState([]);
   const [loginPagination, setLoginPagination] = useState(() => ({
     page: readPageParam("l_page"),
@@ -206,7 +203,6 @@ const AdminDashboard = () => {
     role: readParam("l_role", "all")
   }));
 
-  // Policies & Razorpay Payments tab state
   const [policies, setPolicies] = useState([]);
   const [policySummary, setPolicySummary] = useState(null);
   const [policiesPagination, setPoliciesPagination] = useState(() => ({
@@ -224,11 +220,9 @@ const AdminDashboard = () => {
     status: readParam("p_status", "all")
   }));
 
-  // Audit logs tab state
   const [auditLogs, setAuditLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
 
-  // Sync tab, filters, and pagination to URL search params so F5 preserves the exact view
   useEffect(() => {
     const next = new URLSearchParams();
     if (activeTab && activeTab !== "analytics") next.set("tab", activeTab);
@@ -623,7 +617,6 @@ const AdminDashboard = () => {
             </button>
           </div>
         )}
-        {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
           <div className="animate-command-title">
             <h1 className="text-3xl font-extrabold tracking-tight text-zinc-950 dark:text-white sm:text-4xl lg:text-[2.6rem]">
@@ -651,7 +644,6 @@ const AdminDashboard = () => {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
         <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -679,7 +671,6 @@ const AdminDashboard = () => {
           })}
         </div>
 
-        {/* ============ ANALYTICS TAB ============ */}
         {activeTab === "analytics" && (
           overviewLoading ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -689,7 +680,6 @@ const AdminDashboard = () => {
             </div>
           ) : (
             <div className="space-y-6">
-              {/* Primary KPI Grid */}
               <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                 <StatCard
                   label="Users"
@@ -733,7 +723,6 @@ const AdminDashboard = () => {
                 />
               </section>
 
-              {/* Trend Charts */}
               <section className="grid gap-5 lg:grid-cols-2">
                 <ChartCard title="Revenue">
                   {trend.length === 0 ? (
@@ -784,7 +773,6 @@ const AdminDashboard = () => {
                 </ChartCard>
               </section>
 
-              {/* Rider Breakdown Charts */}
               <section className="grid gap-5 lg:grid-cols-3">
                 <ChartCard title="Platforms">
                   {(b.usersByPlatform || []).length === 0 ? (
@@ -865,7 +853,6 @@ const AdminDashboard = () => {
                 </ChartCard>
               </section>
 
-              {/* Top Cities & Recent Logins */}
               <section className="grid items-start gap-5 lg:grid-cols-[1.3fr_0.7fr]">
                 <div className="card-premium overflow-hidden">
                   <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
@@ -946,7 +933,6 @@ const AdminDashboard = () => {
                 </div>
               </section>
 
-              {/* Risk Tier Summary */}
               <section className="grid gap-3.5 sm:grid-cols-3">
                 {(b.riskTiers || []).map((rt) => (
                   <div key={rt.tier} className="card-premium p-4 flex items-center justify-between">
@@ -964,7 +950,6 @@ const AdminDashboard = () => {
           )
         )}
 
-        {/* ============ RIDERS & USERS DIRECTORY TAB ============ */}
         {activeTab === "users" && (
           <div className="space-y-4">
             <div className="card-premium p-4 sm:p-5">
@@ -1247,7 +1232,6 @@ const AdminDashboard = () => {
           </div>
         )}
 
-        {/* ============ LOGIN ACTIVITY TAB ============ */}
         {activeTab === "logins" && (
           <div className="space-y-4">
             <div className="card-premium flex flex-wrap items-center gap-3 p-4">
@@ -1349,7 +1333,6 @@ const AdminDashboard = () => {
           </div>
         )}
 
-        {/* ============ CLAIMS QUEUE TAB ============ */}
         {activeTab === "claims" && (
           <div className="space-y-4">
             {claimsError && (
@@ -1633,7 +1616,6 @@ const AdminDashboard = () => {
           </div>
         )}
 
-        {/* ============ POLICIES & RAZORPAY PAYMENTS TAB ============ */}
         {activeTab === "policies" && (
           <div className="space-y-4">
             {policySummary && (
@@ -1810,7 +1792,6 @@ const AdminDashboard = () => {
           </div>
         )}
 
-        {/* ============ AUDIT LOG TAB ============ */}
         {activeTab === "audit" && (
           <div className="card-premium overflow-hidden">
             <div className="border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
@@ -1860,7 +1841,6 @@ const AdminDashboard = () => {
           </div>
         )}
 
-        {/* ============ TRIGGER SIMULATOR TAB ============ */}
         {activeTab === "simulator" && (
           <Suspense
             fallback={<div className="h-64 animate-pulse rounded-2xl bg-zinc-200/70 dark:bg-zinc-800/60" />}

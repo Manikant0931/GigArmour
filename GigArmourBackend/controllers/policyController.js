@@ -370,7 +370,6 @@ const policyController = {
         });
       }
 
-      // Verify HMAC SHA256 signature using timing-safe comparison
       const expected = crypto
         .createHmac("sha256", keySecret)
         .update(`${razorpay_order_id}|${razorpay_payment_id}`)
@@ -770,9 +769,7 @@ const policyController = {
         weekEndDate: -1
       });
 
-
-
-      return res.status(200).json({ policy: policy || null });
+return res.status(200).json({ policy: policy || null });
     } catch (error) {
       console.error("Error fetching active policy:", error);
       return res.status(500).json({ message: "Unable to fetch active policy" });

@@ -14,9 +14,6 @@ const {
 } = require("../services/claimService");
 const { fingerprintRequest } = require("../utils/fraudFingerprint");
 
-/* ------------------------------------------------------------------ */
-/* Zod validation schemas                                             */
-/* ------------------------------------------------------------------ */
 const formatZodError = (zodError, fallback = "Invalid input") =>
   zodError?.issues?.[0]?.message || fallback;
 
@@ -73,9 +70,6 @@ const adminClaimsQuerySchema = z.object({
   sortBy: z.enum(["newest", "oldest", "highest_fraud", "highest_amount"]).default("newest")
 });
 
-/* ------------------------------------------------------------------ */
-/* Response sanitization                                              */
-/* ------------------------------------------------------------------ */
 const sanitizeClaimForRider = (claim) => {
   const obj = claim.toObject ? claim.toObject() : claim;
   return {
@@ -115,11 +109,7 @@ const sanitizeClaimForAdmin = (claim) => {
   return claim.toObject ? claim.toObject() : claim;
 };
 
-/* ------------------------------------------------------------------ */
-/* Controller                                                         */
-/* ------------------------------------------------------------------ */
 const claimsController = {
-  /* -------- Rider: list own claims -------- */
   getMyClaims: async (req, res) => {
     try {
       const userId = req.user._id;
@@ -200,7 +190,6 @@ const claimsController = {
     }
   },
 
-  /* -------- Rider: single claim detail -------- */
   getClaimById: async (req, res) => {
     try {
       const userId = req.user._id;
@@ -236,7 +225,6 @@ const claimsController = {
     }
   },
 
-  /* -------- Rider: manual weather check -------- */
   manualCheck: async (req, res) => {
     try {
       const userId = req.user._id;
@@ -274,7 +262,6 @@ const claimsController = {
     }
   },
 
-  /* -------- Rider: appeal a rejected claim -------- */
   appealClaim: async (req, res) => {
     try {
       const userId = req.user._id;
@@ -353,7 +340,6 @@ const claimsController = {
     }
   },
 
-  /* -------- Admin: list all claims with search, filters, pagination -------- */
   getAllClaims: async (req, res) => {
     try {
       if (req.user.role !== "admin") {
@@ -406,7 +392,6 @@ const claimsController = {
         Claim.countDocuments(filters)
       ]);
 
-      // Batch fetch payouts for all returned claims (no N+1)
       const claimIds = claims.map((c) => c._id);
       const payoutsByClaim = {};
       if (claimIds.length > 0) {
@@ -419,7 +404,6 @@ const claimsController = {
         });
       }
 
-      // Queue counts for admin dashboard
       const [
         underReviewCount,
         pendingAppealsCount,
@@ -462,7 +446,6 @@ const claimsController = {
     }
   },
 
-  /* -------- Admin: approve or reject fund authorization -------- */
   adminUpdateClaimStatus: async (req, res) => {
     try {
       const { claimId } = req.params;
