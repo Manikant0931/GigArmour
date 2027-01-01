@@ -9,6 +9,8 @@ require("dotenv").config();
 
 const connectDB = require("./config/db");
 const { seedPolicyPlans } = require("./migrations/seedPolicyPlans");
+const policyController = require("./controllers/policyController");
+const { generalLimiter } = require("./middleware/rateLimiter");
 
 const authRoutes = require("./routes/auth");
 const policyRoutes = require("./routes/policy");
@@ -38,6 +40,7 @@ const allowedOrigins = [
   'http://localhost:5173',     // Local development
   'http://127.0.0.1:5173',     // Local Vite loopback
   'http://localhost:5174',     // Alternative Vite port
+  'http://127.0.0.1:5174',     // Vite loopback on alternate port
   'http://localhost:3000',      // Alternative local dev
   'http://localhost:5175',      // Alternative Vite port
   'http://localhost:5176',      // Alternative Vite port
@@ -75,7 +78,6 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.use(cookieParser());
-app.use(express.json({ limit: "3mb" }));
 
 // Ensure DB connection & seed migration once per serverless cold start
 let seededOnce = false;
@@ -90,6 +92,21 @@ const ensureDB = async () => {
     }
   }
 };
+
+app.post(
+  "/api/policies/webhook",
+  express.raw({ type: "application/json" }),
+  async (req, res, next) => {
+    try {
+      await ensureDB();
+      return policyController.razorpayWebhook(req, res);
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+app.use(express.json({ limit: "3mb" }));
 
 app.use(async (req, res, next) => {
   if (req.path === "/" || req.path === "/favicon.ico" || req.path === "/favicon.png") {
@@ -129,6 +146,7 @@ app.options(/.*/, cors(corsOptions));
 // Clerk authentication middleware (global, before all /api/* routes)
 app.use(clerkMiddleware());
 
+app.use("/api", generalLimiter);
 app.use("/api/auth", authRoutes);
 app.use("/api/policies", policyRoutes);
 app.use("/api/claims", claimsRoutes);
