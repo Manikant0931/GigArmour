@@ -6,7 +6,9 @@ const PolicyPlan = require("../models/PolicyPlan");
 const RiskProfile = require("../models/RiskProfile");
 const User = require("../models/User");
 const premiumEngine = require("../services/premiumEngine");
+const { activatePaidPolicy } = require("../services/policyActivationService");
 const { getDefaultPlanKey, SILVER_TRIGGERS } = require("../config/policyPlans");
+const { FRAUD_LAYERS, LAYER_CAPS } = require("../config/fraudConfig");
 const { CITIES, getCityByName, isLocationInsideCity } = require("../config/cities");
 const { logAdminAction } = require("../services/auditLogService");
 
@@ -83,6 +85,10 @@ const policyController = {
         cities,
         platforms,
         triggers: SILVER_TRIGGERS,
+        fraudLayers: FRAUD_LAYERS.map((layer) => ({
+          ...layer,
+          cap: LAYER_CAPS[layer.key]
+        })),
         plans,
         defaultCity,
         defaultPlan,
@@ -278,18 +284,6 @@ const policyController = {
         return res.status(400).json({ message: "Invalid payment signature" });
       }
 
-      // Idempotency: return existing policy if this payment already activated one
-      const existingByPayment = await Policy.findOne({
-        userId: user._id,
-        razorpayPaymentId: razorpay_payment_id
-      });
-      if (existingByPayment) {
-        return res.status(200).json({
-          message: "Policy already activated for this payment",
-          policy: existingByPayment.toObject()
-        });
-      }
-
       const [order, payment] = await Promise.all([
         rzp.orders.fetch(razorpay_order_id),
         rzp.payments.fetch(razorpay_payment_id)
@@ -306,64 +300,14 @@ const policyController = {
         });
       }
 
-      const planName = String(order?.notes?.plan || req.body?.plan || "").toLowerCase();
-      const selectedPlan = await PolicyPlan.findOne({ name: planName, isActive: true });
-      if (!selectedPlan) {
-        return res.status(400).json({ message: "Invalid plan associated with order" });
-      }
-
-      const riskProfile = await premiumEngine.calculateRiskProfile(user._id);
-      const quote = await premiumEngine.calculatePremiumQuote(riskProfile, selectedPlan.name);
-      const verifiedPremium = order?.amount ? Math.round(order.amount / 100) : quote.finalWeeklyPremium;
-      if (
-        !order?.amount ||
-        order.amount !== quote.finalWeeklyPremium * 100 ||
-        (payment?.amount && payment.amount !== order.amount)
-      ) {
-        return res.status(400).json({
-          message: "Payment amount does not match the policy premium"
-        });
-      }
-
-      const today = new Date();
-      let weekStart = new Date(today);
-      weekStart.setHours(0, 0, 0, 0);
-      const sameDayPolicy = await Policy.findOne({
+      const { policy, alreadyActivated, quote } = await activatePaidPolicy({
         userId: user._id,
-        weekStartDate: weekStart
-      }).lean();
-      if (sameDayPolicy && sameDayPolicy.status === "active" && sameDayPolicy.weekEndDate > today) {
-        return res.status(400).json({
-          message: "You already have an active policy this week"
-        });
-      }
-      if (sameDayPolicy) {
-        // Avoid unique index collision with a cancelled/expired policy created earlier today
-        weekStart = new Date(today);
-      }
-      const weekEnd = new Date(weekStart);
-      weekEnd.setDate(weekEnd.getDate() + 7);
-
-      const policy = await Policy.create({
-        userId: user._id,
-        idempotencyKey: `rzp:${razorpay_payment_id}`,
-        weekStartDate: weekStart,
-        weekEndDate: weekEnd,
-        premium: verifiedPremium,
-        plan: selectedPlan.name,
-        riskTier: getCityByName(user.city)?.riskTier || riskProfile.riskTier,
-        status: "active",
-        autoRenew: true,
-        renewalCount: 0,
-        razorpayOrderId: razorpay_order_id,
-        razorpayPaymentId: razorpay_payment_id,
-        paymentMethod: "razorpay",
-        paymentStatus: "paid",
-        coverageDetails: quote.coverageDetails
+        order,
+        payment
       });
 
-      return res.status(201).json({
-        message: "Payment verified & policy activated",
+      return res.status(alreadyActivated ? 200 : 201).json({
+        message: alreadyActivated ? "Policy already activated for this payment" : "Payment verified & policy activated",
         policy: policy.toObject(),
         quote
       });
@@ -375,6 +319,80 @@ const policyController = {
         });
       }
       return res.status(500).json({ message: "Unable to verify payment" });
+    }
+  },
+
+  razorpayWebhook: async (req, res) => {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!secret) {
+      return res.status(503).json({ message: "Razorpay webhook is not configured" });
+    }
+    if (!Buffer.isBuffer(req.body)) {
+      return res.status(400).json({ message: "Invalid webhook payload" });
+    }
+
+    const signature = req.headers["x-razorpay-signature"];
+    if (typeof signature !== "string" || !/^[a-f0-9]{64}$/i.test(signature)) {
+      return res.status(400).json({ message: "Invalid webhook signature" });
+    }
+    const expected = crypto
+      .createHmac("sha256", secret)
+      .update(req.body)
+      .digest();
+    const received = Buffer.from(signature, "hex");
+    if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
+      return res.status(400).json({ message: "Invalid webhook signature" });
+    }
+
+    let event;
+    try {
+      event = JSON.parse(req.body.toString("utf8"));
+    } catch {
+      return res.status(400).json({ message: "Invalid webhook payload" });
+    }
+
+    if (!["payment.captured", "order.paid"].includes(event?.event)) {
+      return res.status(200).json({ received: true, ignored: true });
+    }
+
+    try {
+      const rzp = getRazorpayClient();
+      if (!rzp) {
+        return res.status(503).json({ message: "Razorpay is not configured on the server" });
+      }
+
+      const paymentEntity = event?.payload?.payment?.entity;
+      const orderEntity = event?.payload?.order?.entity;
+      const orderId = paymentEntity?.order_id || orderEntity?.id;
+      if (!orderId) {
+        return res.status(400).json({ message: "Webhook payload is missing the Razorpay order ID" });
+      }
+
+      const order = await rzp.orders.fetch(orderId);
+      let payment = paymentEntity;
+      if (!payment?.id) {
+        const orderPayments = await rzp.orders.fetchPayments(orderId);
+        payment = orderPayments?.items?.find((item) => item.status === "captured");
+      } else {
+        payment = await rzp.payments.fetch(payment.id);
+      }
+      if (!payment || payment.status !== "captured") {
+        return res.status(200).json({ received: true, ignored: true });
+      }
+
+      const { policy, alreadyActivated } = await activatePaidPolicy({
+        userId: order?.notes?.userId,
+        order,
+        payment
+      });
+      return res.status(200).json({
+        received: true,
+        alreadyActivated,
+        policyId: String(policy._id)
+      });
+    } catch (error) {
+      console.error("[PolicyController] Razorpay webhook error:", error.message);
+      return res.status(500).json({ message: "Unable to process payment webhook" });
     }
   },
 
@@ -538,14 +556,6 @@ const policyController = {
       console.error("[PolicyController] reviewManualPayment error:", error.message);
       return res.status(500).json({ message: "Unable to review manual payment" });
     }
-  },
-
-  purchasePolicy: async (req, res) => {
-    return res.status(402).json({
-      message:
-        "Direct free policy activation is disabled. Complete payment via Razorpay Checkout (/api/policies/create-order & /api/policies/verify-payment).",
-      code: "PAYMENT_REQUIRED"
-    });
   },
 
   getMyPolicies: async (req, res) => {

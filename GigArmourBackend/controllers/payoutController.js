@@ -1,23 +1,7 @@
 const mongoose = require("mongoose");
 const payoutService = require("../services/payoutService");
 const Claim = require("../models/Claim");
-const User = require("../models/User");
 const { logAdminAction } = require("../services/auditLogService");
-
-const hasCompleteBankDetails = (bank) =>
-  Boolean(
-    bank?.accountHolderName &&
-      bank?.bankName &&
-      bank?.accountNumber &&
-      bank?.ifscCode
-  );
-
-const maskAccountNumber = (acct) => {
-  if (!acct) return null;
-  const s = String(acct);
-  if (s.length <= 4) return s;
-  return `••••${s.slice(-4)}`;
-};
 
 const payoutController = {
   /* -------- Rider: save UPI / bank details for manual admin transfer -------- */
@@ -208,121 +192,6 @@ const payoutController = {
     }
   },
 
-  /* -------- Admin: list users for role management -------- */
-  listUsers: async (req, res) => {
-    try {
-      if (req.user.role !== "admin") {
-        return res.status(403).json({ message: "Forbidden" });
-      }
-
-      const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
-      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const filter = escapedSearch
-        ? {
-            $or: [
-              { name: { $regex: escapedSearch, $options: "i" } },
-              { email: { $regex: escapedSearch, $options: "i" } },
-              { city: { $regex: escapedSearch, $options: "i" } }
-            ]
-          }
-        : {};
-
-      const users = await User.find(filter)
-        .select("name email phone city pincode platform role isOnboarded upiId bankDetails preferredPayoutMethod avatarUrl createdAt averageDailyDeliveries workHoursPerDay")
-        .sort({ createdAt: -1 })
-        .limit(100)
-        .lean();
-
-      const sanitizedUsers = users.map((u) => ({
-        ...u,
-        bankDetails: hasCompleteBankDetails(u.bankDetails)
-          ? {
-              accountHolderName: u.bankDetails.accountHolderName,
-              bankName: u.bankDetails.bankName,
-              accountNumberMasked: maskAccountNumber(u.bankDetails.accountNumber),
-              ifscCode: u.bankDetails.ifscCode
-            }
-          : null
-      }));
-
-      return res.status(200).json({ users: sanitizedUsers });
-    } catch (error) {
-      console.error("[PayoutController] List users error:", error.message);
-      return res.status(500).json({ message: "Unable to fetch users" });
-    }
-  },
-
-  /* -------- Admin: update user role -------- */
-  updateUserRole: async (req, res) => {
-    try {
-      if (req.user.role !== "admin") {
-        return res.status(403).json({ message: "Forbidden" });
-      }
-
-      const { userId } = req.params;
-
-      if (!mongoose.Types.ObjectId.isValid(userId)) {
-        return res.status(400).json({ message: "Invalid user ID" });
-      }
-
-      const { role } = req.body;
-
-      if (!role || !["rider", "admin"].includes(role)) {
-        return res.status(400).json({
-          message: "Valid role (rider or admin) is required"
-        });
-      }
-
-      const user = await User.findById(userId);
-      if (!user) {
-        return res.status(404).json({ message: "User not found" });
-      }
-
-      const previousRole = user.role;
-      if (previousRole === role) {
-        return res.status(409).json({
-          message: `User already has role '${role}'`,
-          code: "ROLE_UNCHANGED"
-        });
-      }
-
-      if (previousRole === "admin" && role === "rider") {
-        const adminCount = await User.countDocuments({ role: "admin" });
-        if (adminCount <= 1) {
-          return res.status(400).json({
-            message: "Cannot remove the last remaining administrator"
-          });
-        }
-      }
-
-      user.role = role;
-      await user.save();
-
-      await logAdminAction({
-        req,
-        action: "USER_ROLE_UPDATED",
-        targetType: "user",
-        targetId: userId.toString(),
-        previousState: { role: previousRole },
-        newState: { role },
-        note: `Updated user ${user.email} role from ${previousRole} to ${role}`,
-        metadata: { userId, previousRole, newRole: role }
-      });
-
-      return res.status(200).json({
-        message: `User role updated to ${role}`,
-        user: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role
-        }
-      });
-    } catch (error) {
-      console.error("[PayoutController] Role update error:", error.message);
-      return res.status(500).json({ message: "Unable to update user role" });
-    }
-  }
 };
 
 module.exports = payoutController;

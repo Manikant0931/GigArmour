@@ -1,6 +1,7 @@
 const express = require("express");
 const payoutController = require("../controllers/payoutController");
 const { requireAuth, requireAdmin } = require("../middleware/auth");
+const { validate, markPaidSchema } = require("../middleware/validate");
 
 const router = express.Router();
 
@@ -8,11 +9,6 @@ const router = express.Router();
 router.put("/details", requireAuth, payoutController.updateUpiDetails);
 
 // Admin: record manual payout & mark claim as Paid (no automatic payouts)
-router.post("/mark-paid/:claimId", [requireAuth, requireAdmin], payoutController.markClaimPaid);
-router.post("/process/:claimId", [requireAuth, requireAdmin], payoutController.markClaimPaid);
-
-// Admin: user listing & role management
-router.get("/admin/users", [requireAuth, requireAdmin], payoutController.listUsers);
-router.patch("/admin/users/:userId/role", [requireAuth, requireAdmin], payoutController.updateUserRole);
+router.post("/mark-paid/:claimId", [requireAuth, requireAdmin], validate(markPaidSchema), payoutController.markClaimPaid);
 
 module.exports = router;

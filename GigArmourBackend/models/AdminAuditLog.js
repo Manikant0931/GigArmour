@@ -29,14 +29,16 @@ const adminAuditLogSchema = new mongoose.Schema(
         "TRIGGER_SIMULATION",
         "PAYOUT_MANUAL_PROCESS",
         "PAYOUT_RETRY",
-        "USER_ROLE_UPDATED"
+        "USER_ROLE_UPDATED",
+        "POLICY_PAYMENT_APPROVED",
+        "POLICY_PAYMENT_REJECTED"
       ],
       required: true,
       index: true
     },
     targetType: {
       type: String,
-      enum: ["claim", "payout", "weather", "user"],
+      enum: ["claim", "payout", "weather", "user", "policy"],
       required: true,
       index: true
     },
