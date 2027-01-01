@@ -7,16 +7,20 @@ import api from "../api/axios";
 import BrandLogo from "../components/BrandLogo";
 import ThemeToggle from "../components/ThemeToggle";
 import { useAuth } from "../context/AuthContext";
+import usePolicyMeta from "../hooks/usePolicyMeta";
 import { readAndCompressImage } from "../utils/imageUpload";
 import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
 
 const Onboarding = () => {
   const { isSignedIn, isOnboarded, isAdmin, clerkUser, refreshProfile } = useAuth();
+  const { meta, loading: metaLoading, error: metaError, retry: retryMeta } = usePolicyMeta();
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
-  const [platformOptions, setPlatformOptions] = useState([]);
-  const [cityOptions, setCityOptions] = useState([]);
+  const platformOptions = meta?.platforms || [];
+  const cityOptions = (meta?.cities || []).map((city) =>
+    typeof city === "string" ? city : city.name
+  );
   const [formData, setFormData] = useState({
     name: "",
     phone: "",
@@ -46,22 +50,6 @@ const Onboarding = () => {
       setAvatarPreview((prev) => prev || clerkUser.imageUrl || null);
     }
   }, [clerkUser]);
-
-  useEffect(() => {
-    api
-      .get("/policies/meta")
-      .then((res) => {
-        setPlatformOptions(res.data?.platforms || []);
-        setCityOptions(
-          (res.data?.cities || []).map((city) =>
-            typeof city === "string" ? city : city.name
-          )
-        );
-      })
-      .catch((err) => {
-        console.error("[Onboarding] Failed to load metadata:", err.message);
-      });
-  }, []);
 
   const detectLocation = useCallback(async (silent = false) => {
     if (!navigator.geolocation) {
@@ -403,6 +391,17 @@ const Onboarding = () => {
                     <option key={c} value={c} />
                   ))}
                 </datalist>
+                {metaLoading && (
+                  <p className="mt-1 text-xs text-zinc-500">Loading supported cities…</p>
+                )}
+                {metaError && (
+                  <p className="mt-1 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400">
+                    Unable to load supported cities.
+                    <button type="button" onClick={retryMeta} className="font-semibold underline">
+                      Retry
+                    </button>
+                  </p>
+                )}
                 {errors.city && (
                   <p className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
                     {errors.city}

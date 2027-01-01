@@ -85,7 +85,13 @@ api.interceptors.request.use(async (config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (/\/auth\/refresh(\?|$)/.test(String(response?.config?.url || "")) &&
+        response?.data?.authenticated === false) {
+      clearAccessToken();
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error?.config;
     const status = error?.response?.status;

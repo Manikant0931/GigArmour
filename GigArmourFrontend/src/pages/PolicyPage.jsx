@@ -24,6 +24,7 @@ import api from "../api/axios";
 import Navbar from "../components/Navbar";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import usePolicyMeta from "../hooks/usePolicyMeta";
 import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
 import { openRazorpayCheckout } from "../utils/razorpay";
 
@@ -50,14 +51,11 @@ const formatDate = (value) => {
 const PolicyPage = () => {
   const { user } = useAuth();
   const { isDark } = useTheme();
+  const { meta: policyMeta, loading: metaLoading, error: metaError, retry: retryMeta } = usePolicyMeta();
   const [searchParams] = useSearchParams();
   const [activePolicy, setActivePolicy] = useState(null);
   const [policyHistory, setPolicyHistory] = useState([]);
   const [plans, setPlans] = useState([]);
-  const [cities, setCities] = useState([]);
-  const [platforms, setPlatforms] = useState([]);
-  const [defaultPlanKey, setDefaultPlanKey] = useState("silver");
-  const [paymentGateway, setPaymentGateway] = useState(null);
   const [selectedPlanKey, setSelectedPlanKey] = useState("");
   const [locating, setLocating] = useState(false);
   const [coords, setCoords] = useState(null);
@@ -76,24 +74,19 @@ const PolicyPage = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [policyRes, historyRes, metaRes, meRes] = await Promise.all([
+      const [policyRes, historyRes, meRes] = await Promise.all([
         api.get("/policies/active"),
         api.get("/policies/my-policies"),
-        api.get("/policies/meta"),
         api.get("/auth/me")
       ]);
       const policy = policyRes.data?.policy;
       setActivePolicy(policy?._id ? policy : null);
       setPolicyHistory(historyRes.data?.policies || []);
 
-      const meta = metaRes.data || {};
+      const meta = policyMeta || {};
       const meUser = meRes.data?.user || user || {};
       const planList = meta.plans || [];
       setPlans(planList);
-      setCities(meta.cities || []);
-      setPlatforms(meta.platforms || []);
-      setDefaultPlanKey(meta.defaultPlan || planList?.[0]?.name || "silver");
-      setPaymentGateway(meta.paymentGateway || null);
 
       const urlPlan = searchParams.get("plan")?.toLowerCase();
       let pendingPlan = null;
@@ -131,7 +124,7 @@ const PolicyPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [searchParams, user]);
+  }, [policyMeta, searchParams, user]);
 
   useEffect(() => {
     loadData();
@@ -280,6 +273,10 @@ const PolicyPage = () => {
   };
 
   const selectedPlanObj = plans.find((p) => p.name === selectedPlanKey) || plans[0];
+  const cities = policyMeta?.cities || [];
+  const platforms = policyMeta?.platforms || [];
+  const defaultPlanKey = policyMeta?.defaultPlan || plans?.[0]?.name || "silver";
+  const paymentGateway = policyMeta?.paymentGateway || null;
   const selectedCity = cities.find(
     (city) => city.name.toLowerCase() === String(form.city || "").toLowerCase()
   );
@@ -356,6 +353,18 @@ const PolicyPage = () => {
             </span>
           )}
         </div>
+
+        {metaLoading && (
+          <p className="text-sm text-zinc-500">Loading supported cities and plan details…</p>
+        )}
+        {metaError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+            <span>Unable to load supported cities and plan details.</span>
+            <button type="button" onClick={retryMeta} className="font-semibold underline">
+              Retry
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="space-y-4">
@@ -680,7 +689,7 @@ const PolicyPage = () => {
                     Boolean(pendingManualPolicy) ||
                     (paymentGateway && !paymentGateway.configured)
                   }
-                  className="btn-emerald w-full py-3.5 text-sm"
+                  className="btn-primary w-full py-3.5 text-sm"
                 >
                   <CreditCard className="h-4 w-4" />
                   {buying

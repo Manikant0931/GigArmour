@@ -101,7 +101,24 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  const clearLocalAuthState = useCallback(() => {
+    clearAccessToken();
+    setUser(null);
+    setIsOnboarded(false);
+    setSessionMeta(null);
+    setIdleWarningOpen(false);
+    setIdleSecondsLeft(60);
+    setStatus("unauthenticated");
+    sessionEventSentRef.current = null;
+    clerkExchangedForRef.current = null;
+  }, []);
+
   const applyAuthenticatedPayload = useCallback((data, { emitRefresh = false } = {}) => {
+    if (data?.authenticated === false) {
+      clearLocalAuthState();
+      return;
+    }
+
     writeSignedOutFlag(false);
     if (data?.accessToken) {
       setAccessToken(data.accessToken);
@@ -125,19 +142,7 @@ export const AuthProvider = ({ children }) => {
       sessionEventSentRef.current = trackKey;
       api.post("/auth/session-event").catch(() => {});
     }
-  }, [broadcast]);
-
-  const clearLocalAuthState = useCallback(() => {
-    clearAccessToken();
-    setUser(null);
-    setIsOnboarded(false);
-    setSessionMeta(null);
-    setIdleWarningOpen(false);
-    setIdleSecondsLeft(60);
-    setStatus("unauthenticated");
-    sessionEventSentRef.current = null;
-    clerkExchangedForRef.current = null;
-  }, []);
+  }, [broadcast, clearLocalAuthState]);
 
   const performLogout = useCallback(
     async ({ expired = false, fromBroadcast = false, redirectTo = null } = {}) => {
@@ -230,6 +235,11 @@ export const AuthProvider = ({ children }) => {
     async ({ extendActivity = true } = {}) => {
       const response = await api.post("/auth/refresh", { extendActivity });
       const data = response.data || {};
+      if (data.authenticated === false) {
+        clearLocalAuthState();
+        return null;
+      }
+
       if (data.accessToken) {
         setAccessToken(data.accessToken);
         broadcast("TOKEN_REFRESHED", { accessToken: data.accessToken });
@@ -249,7 +259,7 @@ export const AuthProvider = ({ children }) => {
       }
       return data.accessToken;
     },
-    [broadcast]
+    [broadcast, clearLocalAuthState]
   );
 
   useEffect(() => {
@@ -467,6 +477,7 @@ export const AuthProvider = ({ children }) => {
     setExtendingSession(true);
     try {
       const newToken = await refreshSessionToken({ extendActivity: true });
+      if (!newToken) return;
       broadcast("SESSION_EXTENDED", { accessToken: newToken });
       lastActiveAtRef.current = Date.now();
       setIdleWarningOpen(false);

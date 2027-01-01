@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { motion as Motion } from "framer-motion";
 import toast from "react-hot-toast";
 import { Play, Cloud, Thermometer, Droplets, Eye, CloudDrizzle } from "lucide-react";
 
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
+import usePolicyMeta from "../hooks/usePolicyMeta";
 
 const triggerIconMap = {
   heavy_rain: CloudDrizzle,
@@ -16,58 +17,64 @@ const triggerIconMap = {
 
 const TriggerSimulator = () => {
   const { user } = useAuth();
+  const { meta, loading: metaLoading, error: metaError, retry: retryMeta } = usePolicyMeta();
   const isVisible = user?.role === "admin" || import.meta.env.DEV;
   const [city, setCity] = useState("");
-  const [cities, setCities] = useState([]);
+  const [activeCityNames, setActiveCityNames] = useState([]);
   const [conditionOptions, setConditionOptions] = useState([]);
   const [condition, setCondition] = useState(null);
   const [value, setValue] = useState("");
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [citiesLoading, setCitiesLoading] = useState(true);
+  const [activeCitiesLoading, setActiveCitiesLoading] = useState(true);
+  const [activeCitiesError, setActiveCitiesError] = useState(null);
+
+  const loadActiveCities = useCallback(async () => {
+    if (!isVisible) return;
+    setActiveCitiesLoading(true);
+    setActiveCitiesError(null);
+    try {
+      const response = await api.get("/weather/active-cities");
+      setActiveCityNames(
+        (response.data?.cities || [])
+          .filter((item) => item.isActive === true)
+          .map((item) => item.name)
+      );
+    } catch (error) {
+      console.error("[TriggerSimulator] Error loading active cities:", error);
+      setActiveCitiesError(error);
+    } finally {
+      setActiveCitiesLoading(false);
+    }
+  }, [isVisible]);
 
   useEffect(() => {
-    if (!isVisible) {
-      return;
+    loadActiveCities();
+  }, [loadActiveCities]);
+
+  useEffect(() => {
+    const options = Object.entries(meta?.triggers || {}).map(([key, trigger]) => ({
+      key,
+      label: trigger.label || key,
+      icon: triggerIconMap[key] || Cloud,
+      threshold: trigger.threshold ?? 0,
+      operator: trigger.operator || "gt",
+      unit: trigger.unit || ""
+    }));
+    setConditionOptions(options);
+    setCondition(options[0] || null);
+  }, [meta]);
+
+  const cities = (meta?.cities || []).filter((item) => activeCityNames.includes(item.name));
+  const citiesLoading = metaLoading || activeCitiesLoading;
+
+  useEffect(() => {
+    if (cities.length > 0 && !cities.some((item) => item.name === city)) {
+      setCity(cities[0].name);
+    } else if (cities.length === 0 && city) {
+      setCity("");
     }
-
-    const fetchData = async () => {
-      try {
-        setCitiesLoading(true);
-        const [citiesRes, metaRes] = await Promise.all([
-          api.get("/weather/active-cities"),
-          api.get("/policies/meta")
-        ]);
-
-        const list = citiesRes.data?.cities || [];
-        const activeCities = list.filter((item) => item.isActive === true);
-        setCities(activeCities);
-        if (activeCities.length > 0) {
-          setCity(activeCities[0].name);
-        }
-
-        const options = Object.entries(metaRes.data?.triggers || {}).map(([key, t]) => ({
-          key,
-          label: t.label || key,
-          icon: triggerIconMap[key] || Cloud,
-          threshold: t.threshold ?? 0,
-          operator: t.operator || "gt",
-          unit: t.unit || ""
-        }));
-        setConditionOptions(options);
-        if (options.length > 0) {
-          setCondition(options[0]);
-          setValue(String(options[0].operator === "lt" ? Math.max(0, options[0].threshold - 10) : options[0].threshold + 10));
-        }
-      } catch (error) {
-        console.error("[TriggerSimulator] Error loading simulator metadata:", error);
-      } finally {
-        setCitiesLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [isVisible]);
+  }, [cities, city]);
 
   useEffect(() => {
     if (!condition) return;
@@ -226,10 +233,10 @@ const TriggerSimulator = () => {
       </form>
 
       {loading && (
-        <div className="mt-5 rounded-2xl border border-indigo-500/20 bg-indigo-500/[0.06] p-4">
+        <div className="mt-5 rounded-2xl border border-orange-500/20 bg-orange-500/[0.06] p-4">
           {["Snapshot saved","Riders matched","4-layer fraud scored","Tiered payouts dispatched"].map((step,index)=>(
             <Motion.div key={step} initial={{opacity:.25,x:-4}} animate={{opacity:1,x:0}} transition={{delay:index*.32}} className="flex min-h-9 items-center gap-3 text-xs text-zinc-300">
-              <Motion.span animate={{scale:[1,.75,1]}} transition={{repeat:Infinity,duration:1.4,delay:index*.18}} className={`h-2 w-2 rounded-full ${index===3?"bg-emerald-500":"bg-indigo-500"}`} />
+              <Motion.span animate={{scale:[1,.75,1]}} transition={{repeat:Infinity,duration:1.4,delay:index*.18}} className={`h-2 w-2 rounded-full ${index===3?"bg-emerald-500":"bg-orange-500"}`} />
               <span className="font-mono">{step}</span>
             </Motion.div>
           ))}
@@ -252,6 +259,21 @@ const TriggerSimulator = () => {
               <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">
                 {summary.warning}
               </p>
+            )}
+            {(metaError || activeCitiesError) && (
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                <span>Unable to load simulator metadata.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (metaError) retryMeta();
+                    if (activeCitiesError) loadActiveCities();
+                  }}
+                  className="font-semibold underline"
+                >
+                  Retry
+                </button>
+              </div>
             )}
             {summary?.claimedUsers?.length > 0 && (
               <ul className="mt-2 space-y-0.5 text-xs text-zinc-600 dark:text-zinc-300">

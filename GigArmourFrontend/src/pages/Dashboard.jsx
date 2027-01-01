@@ -21,7 +21,7 @@ import ProfileCard from "../components/ProfileCard";
 import ClaimCard from "../components/ClaimCard";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import { CITIES } from "../config/cities";
+import usePolicyMeta from "../hooks/usePolicyMeta";
 
 const tierStyles = {
   low: "bg-orange-50 text-[#c2410c] ring-1 ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-500/30",
@@ -57,6 +57,7 @@ const formatDate = (value) => {
 const Dashboard = () => {
   const { user } = useAuth();
   const { isDark } = useTheme();
+  const { meta: policyMeta, loading: metaLoading, error: metaError, retry: retryMeta } = usePolicyMeta();
   const [profileUser, setProfileUser] = useState(user || null);
   const [activePolicy, setActivePolicy] = useState(null);
   const [claims, setClaims] = useState([]);
@@ -75,12 +76,11 @@ const Dashboard = () => {
       if (requestInFlight) return;
       requestInFlight = true;
       try {
-        const [policyRes, claimsRes, riskRes, meRes, metaRes] = await Promise.all([
+        const [policyRes, claimsRes, riskRes, meRes] = await Promise.all([
           api.get("/policies/active"),
           api.get("/claims/my-claims"),
           api.get("/auth/risk-profile"),
-          api.get("/auth/me"),
-          api.get("/policies/meta")
+          api.get("/auth/me")
         ]);
 
         if (!isMounted) return;
@@ -93,10 +93,6 @@ const Dashboard = () => {
         setRiskProfile(riskRes.data?.riskProfile || riskRes.data || null);
         setProfileUser(meUser);
 
-        const meta = metaRes.data || {};
-        const plans = meta.plans || [];
-        setAvailablePlans(plans);
-        setDefaultPlanKey(meta.defaultPlan || plans?.[0]?.name || "silver");
       } catch (error) {
         console.error("Dashboard fetch error:", error);
       } finally {
@@ -119,6 +115,14 @@ const Dashboard = () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
+
+  useEffect(() => {
+    const plans = policyMeta?.plans || [];
+    if (plans.length > 0) {
+      setAvailablePlans(plans);
+      setDefaultPlanKey(policyMeta.defaultPlan || plans[0]?.name || "silver");
+    }
+  }, [policyMeta]);
 
   const riskTier = riskProfile?.riskTier || "medium";
   const weeklyPremium = activePolicy?.premium ?? riskProfile?.weeklyPremium;
@@ -152,7 +156,7 @@ const Dashboard = () => {
 
   const recentClaims = claims.slice(0, 5);
   const defaultPlan = availablePlans.find((plan) => plan.name === defaultPlanKey);
-  const riderCity = CITIES.find(
+  const riderCity = (policyMeta?.cities || []).find(
     (city) =>
       city.name.toLowerCase() ===
       String(profileUser?.city || riskProfile?.city || "").toLowerCase()
@@ -199,6 +203,17 @@ const Dashboard = () => {
       <Navbar />
 
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 py-8 sm:px-6">
+        {metaLoading && (
+          <p className="text-sm text-zinc-500">Loading city and plan details…</p>
+        )}
+        {metaError && (
+          <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+            <span>Unable to load current city and plan details.</span>
+            <button type="button" onClick={retryMeta} className="font-semibold underline">
+              Retry
+            </button>
+          </div>
+        )}
         <ProfileCard
           profileUser={profileUser}
           onProfileUpdated={(updatedUser) =>
