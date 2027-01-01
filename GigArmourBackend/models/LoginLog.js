@@ -17,6 +17,8 @@ const loginLogSchema = new mongoose.Schema(
     authProvider: { type: String, default: null },
     ipAddress: { type: String, default: null },
     userAgent: { type: String, default: null },
+    ipHash: { type: String, default: null, index: true },
+    deviceFingerprint: { type: String, default: null, index: true },
     deviceSummary: { type: String, default: "Unknown device" }
   },
   { timestamps: true }

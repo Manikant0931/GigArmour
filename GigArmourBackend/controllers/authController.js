@@ -15,6 +15,7 @@ const {
 const { clerkClient, getAuth } = require("@clerk/express");
 const z = require("zod");
 const { getCityByName, isLocationInsideCity } = require("../config/cities");
+const { fingerprintRequest } = require("../utils/fraudFingerprint");
 
 const parseUserAgent = (ua = "") => {
   const s = String(ua || "");
@@ -201,10 +202,7 @@ const authController = {
     try {
       const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
       if (!rawRefreshToken) {
-        return res.status(401).json({
-          message: "No active session cookie",
-          code: "REFRESH_TOKEN_MISSING"
-        });
+        return res.status(200).json({ authenticated: false, accessToken: null });
       }
 
       const ipAddress = getClientIp(req);
@@ -308,8 +306,8 @@ const authController = {
       }
 
       const now = new Date();
-      const ipAddress = getClientIp(req);
       const userAgent = req.headers["user-agent"] || null;
+      const { ipHash, deviceFingerprint } = fingerprintRequest(req);
       const deviceSummary = parseUserAgent(userAgent);
       const effectiveSessionId = sessionId || null;
 
@@ -332,8 +330,8 @@ const authController = {
             role: user.role || "rider",
             isOnboarded: Boolean(user.isOnboarded),
             authProvider: user.authProvider || null,
-            ipAddress,
-            userAgent,
+            ipHash,
+            deviceFingerprint,
             deviceSummary
           });
         }
@@ -342,8 +340,8 @@ const authController = {
           $set: {
             lastLoginAt: now,
             lastActiveAt: now,
-            lastLoginIp: ipAddress,
-            lastUserAgent: userAgent,
+            lastIpHash: ipHash,
+            deviceFingerprint,
             ...(effectiveSessionId ? { lastSessionId: effectiveSessionId } : {})
           },
           ...(!existingLog ? { $inc: { loginCount: 1 } } : {})
@@ -352,8 +350,8 @@ const authController = {
         await User.findByIdAndUpdate(user._id, {
           $set: {
             lastActiveAt: now,
-            lastLoginIp: ipAddress || user.lastLoginIp,
-            lastUserAgent: userAgent || user.lastUserAgent
+            ...(ipHash ? { lastIpHash: ipHash } : {}),
+            ...(deviceFingerprint ? { deviceFingerprint } : {})
           }
         });
       }
@@ -438,6 +436,11 @@ const authController = {
         workHoursPerDay,
         location,
         locationUpdatedAt: new Date(),
+        lastKnownLocation: {
+          lat: location.lat,
+          lng: location.lon,
+          updatedAt: new Date()
+        },
         isOnboarded: true
       };
 
@@ -532,7 +535,13 @@ const authController = {
         }
       }
       if (updates.location) {
-        updates.locationUpdatedAt = new Date();
+        const updatedAt = new Date();
+        updates.locationUpdatedAt = updatedAt;
+        updates.lastKnownLocation = {
+          lat: updates.location.lat,
+          lng: updates.location.lon,
+          updatedAt
+        };
       }
       const cityChanged = updates.city && updates.city !== existing.city;
 

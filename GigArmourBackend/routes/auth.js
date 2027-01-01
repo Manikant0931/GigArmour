@@ -1,12 +1,13 @@
 const express = require("express");
 const authController = require("../controllers/authController");
 const { requireClerkIdentity, requireClerkSession } = require("../middleware/auth");
+const { strictLimiter } = require("../middleware/rateLimiter");
 
 const router = express.Router();
 
 // Role-based session lifecycle (15m in-memory Access JWT + HttpOnly rotating refresh cookie)
-router.post("/session", requireClerkIdentity, authController.createSession);
-router.post("/refresh", authController.refreshSession);
+router.post("/session", strictLimiter, requireClerkIdentity, authController.createSession);
+router.post("/refresh", strictLimiter, authController.refreshSession);
 router.post("/ping", requireClerkSession, authController.pingSession);
 router.post("/heartbeat", requireClerkSession, authController.heartbeat);
 router.post("/logout", authController.logout);

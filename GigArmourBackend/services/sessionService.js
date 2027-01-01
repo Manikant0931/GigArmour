@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const Session = require("../models/Session");
 const User = require("../models/User");
+const { hashClientIp, fingerprintUserAgent } = require("../utils/fraudFingerprint");
 
 const REFRESH_COOKIE_NAME = "ga_refresh";
 const ACCESS_TOKEN_EXPIRES_IN = "15m";
@@ -13,20 +14,34 @@ const ADMIN_IDLE_TIMEOUT_MS = 20 * 60 * 1000; // 20 minutes idle
 const ADMIN_IDLE_WARNING_MS = 60 * 1000; // 60s countdown at minute 19
 const MAX_PREVIOUS_HASHES = 20;
 
+const isProduction = process.env.NODE_ENV === "production";
+const developmentSecret =
+  !isProduction && !process.env.ACCESS_TOKEN_SECRET?.trim()
+    ? crypto.randomBytes(32).toString("hex")
+    : null;
+
 const getAccessTokenSecret = () => {
   const dedicated = process.env.ACCESS_TOKEN_SECRET?.trim();
-  if (dedicated) return dedicated;
-
-  // Derive deterministically from server secret when ACCESS_TOKEN_SECRET is unset
-  const fallbackSource = process.env.CLERK_SECRET_KEY?.trim();
-  if (!fallbackSource) {
-    throw new Error("ACCESS_TOKEN_SECRET (or CLERK_SECRET_KEY) is required to sign access tokens");
+  if (isProduction) {
+    if (!dedicated || dedicated.length < 32) {
+      throw new Error(
+        "Startup error: ACCESS_TOKEN_SECRET must be set to at least 32 characters in production"
+      );
+    }
+    return dedicated;
   }
-  return crypto
-    .createHmac("sha256", "gigarmour-access-token-v1")
-    .update(fallbackSource)
-    .digest("hex");
+
+  if (dedicated) return dedicated;
+  return developmentSecret;
 };
+
+if (isProduction) {
+  getAccessTokenSecret();
+} else if (!process.env.ACCESS_TOKEN_SECRET?.trim()) {
+  console.warn(
+    "[SessionService] ACCESS_TOKEN_SECRET is unset; using a process-local development/test key"
+  );
+}
 
 const hashToken = (rawToken) =>
   crypto.createHash("sha256").update(String(rawToken)).digest("hex");
@@ -150,8 +165,8 @@ const createSessionRecord = async ({ user, clerkId, userAgent = null, ipAddress 
     expiresAt,
     absoluteExpiresAt,
     lastActivityAt: now,
-    userAgent,
-    ipAddress,
+    deviceFingerprint: fingerprintUserAgent(userAgent),
+    ipHash: hashClientIp(ipAddress),
     revokedAt: null,
     revokedReason: null
   });
@@ -252,8 +267,8 @@ const rotateRefreshSession = async ({
   if (extendActivity) {
     session.lastActivityAt = new Date(nowMs);
   }
-  if (userAgent) session.userAgent = userAgent;
-  if (ipAddress) session.ipAddress = ipAddress;
+  if (userAgent) session.deviceFingerprint = fingerprintUserAgent(userAgent);
+  if (ipAddress) session.ipHash = hashClientIp(ipAddress);
 
   await session.save();
 

@@ -57,6 +57,16 @@ const sessionSchema = new mongoose.Schema(
       type: String,
       default: null
     },
+    deviceFingerprint: {
+      type: String,
+      default: null,
+      index: true
+    },
+    ipHash: {
+      type: String,
+      default: null,
+      index: true
+    },
     revokedAt: {
       type: Date,
       default: null,

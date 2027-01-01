@@ -27,6 +27,11 @@ const userSchema = new mongoose.Schema({
     lat: { type: Number },
     lon: { type: Number }
   },
+  lastKnownLocation: {
+    lat: { type: Number },
+    lng: { type: Number },
+    updatedAt: { type: Date }
+  },
   locationUpdatedAt: { type: Date, default: null },
   isOnboarded: { type: Boolean, default: false },
   role: { type: String, enum: ["rider", "admin"], default: "rider" },
@@ -35,6 +40,8 @@ const userSchema = new mongoose.Schema({
   loginCount: { type: Number, default: 0 },
   lastLoginIp: { type: String, default: null },
   lastUserAgent: { type: String, default: null },
+  lastIpHash: { type: String, default: null, index: true },
+  deviceFingerprint: { type: String, default: null, index: true },
   lastSessionId: { type: String, default: null },
   revokedSessionId: { type: String, default: null },
   clerkLastSignInAt: { type: Date, default: null },
