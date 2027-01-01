@@ -7,6 +7,7 @@ import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 import BrandLogo from "../components/BrandLogo";
 import ThemeToggle from "../components/ThemeToggle";
+import { useTheme } from "../context/ThemeContext";
 
 const getSafeRedirect = (rawRedirect) => {
   if (!rawRedirect || typeof rawRedirect !== "string") return null;
@@ -19,6 +20,7 @@ const Login = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { status, isAdmin, isOnboarded } = useAuth();
+  const { isDark } = useTheme();
   const redirectTarget = getSafeRedirect(searchParams.get("redirect"));
   const reason = searchParams.get("reason");
   const sessionExpiredMessage =
@@ -96,6 +98,12 @@ const Login = () => {
         <Link to="/" className="mb-8 inline-flex items-center lg:hidden">
           <BrandLogo size="h-9 w-9" textClass="text-lg text-zinc-950 dark:text-white" />
         </Link>
+        {status === "authenticated" ? (
+          <div className="flex flex-col items-center gap-3 text-sm text-zinc-500 dark:text-zinc-400">
+            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#ea580c] border-t-transparent" />
+            <span>Redirecting to your dashboard...</span>
+          </div>
+        ) : (
         <div className="w-full max-w-md space-y-4">
           {sessionExpiredMessage && (
             <div className="flex items-start gap-2.5 rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
@@ -108,8 +116,31 @@ const Login = () => {
             path="/login"
             signUpUrl="/register"
             fallbackRedirectUrl={redirectTarget || "/dashboard"}
+            appearance={{
+              variables: {
+                colorPrimary: "#ea580c",
+                colorText: isDark ? "#FAFAFA" : "#18181b",
+                colorTextSecondary: isDark ? "#A1A1AA" : "#71717a",
+                colorBackground: isDark ? "#111114" : "#ffffff",
+                colorInputBackground: isDark ? "#09090b" : "#ffffff",
+                colorInputText: isDark ? "#FAFAFA" : "#18181b",
+                borderRadius: "16px",
+                fontFamily: "Inter, system-ui, sans-serif"
+              },
+              elements: {
+                cardBox: "shadow-none",
+                card: isDark
+                  ? "border border-white/10 rounded-2xl bg-[#111114] shadow-[0_24px_70px_-38px_rgba(0,0,0,0.9)]"
+                  : "border border-zinc-200 rounded-2xl shadow-[0_16px_40px_-24px_rgba(24,24,27,0.35)]",
+                headerTitle: "font-bold",
+                formButtonPrimary: isDark ? "bg-indigo-500 hover:bg-indigo-400 text-white" : "bg-[#ea580c] hover:bg-[#c2410c]",
+                footerActionLink: isDark ? "text-indigo-300" : "text-[#c2410c]",
+                socialButtonsBlockButton: isDark ? "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]" : "border-zinc-300"
+              }
+            }}
           />
         </div>
+        )}
       </div>
     </div>
   );

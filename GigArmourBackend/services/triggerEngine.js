@@ -6,8 +6,21 @@ const RiskProfile = require("../models/RiskProfile");
 const User = require("../models/User");
 const fraudDetectionService = require("../services/fraudDetectionService");
 const { estimateAqiFromPm25 } = require("./premiumEngine");
+const { getCityByName } = require("../config/cities");
 
 const fetchRealtimeWeather = async (location) => {
+  if (process.env.USE_MOCK_EXTERNAL_APIS === "true" || process.env.NODE_ENV === "test" || !process.env.TOMORROW_API_KEY) {
+    const cityName = String(location).replace(/ India$/, "");
+    const hash = [...cityName].reduce((n, c) => (n + c.charCodeAt(0)) % 1000, 0);
+    return {
+      rainIntensity: hash % 25,
+      temperature: 24 + (hash % 18),
+      // Match Tomorrow.io metric units (km) so downstream *1000 yields meters
+      visibility: (1000 + (hash % 4000)) / 1000,
+      particulateMatter25: 20 + (hash % 80),
+      aqiEPA: 90 + (hash % 180)
+    };
+  }
   const response = await axios.get("https://api.tomorrow.io/v4/weather/realtime", {
     params: {
       location,
@@ -31,14 +44,15 @@ const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
     return { claims: [], pendingApproval: 0, underReview: 0, triggered: [] };
   }
 
-  console.log(`[TriggerEngine] Evaluating triggers for user: ${user.email} (${user.city})`);
-
   const today = new Date();
   const activePolicy = await Policy.findOne({
     userId: user._id,
     status: "active",
     paymentStatus: "paid",
-    razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+    $or: [
+      { razorpayPaymentId: { $exists: true, $nin: [null, ""] } },
+      { paymentMethod: "manual_upi", manualUtr: { $exists: true, $nin: [null, ""] } }
+    ],
     weekEndDate: { $gt: today }
   });
 
@@ -48,28 +62,12 @@ const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
     return { claims: [], pendingApproval: 0, underReview: 0, triggered: [] };
   }
 
-  console.log(`[TriggerEngine] ✓ Active policy found for user ${user.email}`);
-  console.log(`[TriggerEngine] Policy plan: ${activePolicy.plan}, expires: ${activePolicy.weekEndDate.toISOString()}`);
-  console.log(`[TriggerEngine] Full policy object:`, JSON.stringify(activePolicy.toObject ? activePolicy.toObject() : activePolicy, null, 2));
-  console.log(`[TriggerEngine] Policy coverageDetails available: ${!!activePolicy.coverageDetails}`);
-  if (activePolicy.coverageDetails) {
-    console.log(`[TriggerEngine] Coverage details keys: ${Object.keys(activePolicy.coverageDetails).join(", ")}`);
-    console.log(`[TriggerEngine] Heavy rain coverage: threshold=${activePolicy.coverageDetails.heavy_rain?.threshold}, payout=${activePolicy.coverageDetails.heavy_rain?.payout}`);
-  }
-
   const rainIntensity = weatherSnapshot.rainIntensity || 0;
   const dailyRainMm =
     weatherSnapshot.dailyRainMm != null ? weatherSnapshot.dailyRainMm : rainIntensity * 24;
   const temperature = weatherSnapshot.temperature || 0;
   const visibility = weatherSnapshot.visibility || 0;
   const finalAQI = weatherSnapshot.finalAQI || 0;
-
-  console.log(`[TriggerEngine] Weather snapshot:
-    - Rain: ${rainIntensity} mm/hr
-    - Temp: ${temperature}°C
-    - Visibility: ${visibility} m
-    - AQI: ${finalAQI}
-  `);
 
   const triggers = [
     {
@@ -108,8 +106,10 @@ const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
   const riskProfile = await RiskProfile.findOne({ userId: user._id });
   const riskScore = riskProfile?.riskScore ?? 0;
 
-  const twelveHoursAgo = new Date();
-  twelveHoursAgo.setHours(twelveHoursAgo.getHours() - 12);
+  const graceCutoff = new Date();
+  graceCutoff.setHours(graceCutoff.getHours() - 6);
+  const city = getCityByName(user.city);
+  const eventBucket = Math.floor(Date.now() / (6 * 60 * 60 * 1000));
 
   const createdClaims = [];
   const triggeredTypes = [];
@@ -120,34 +120,39 @@ const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
   for (const entry of triggers) {
     const fired = entry.condition === "below" ? entry.value < entry.threshold : entry.value > entry.threshold;
     
-    // FIX #3: Add detailed logging for each trigger check
-    console.log(`[TriggerEngine] Checking ${entry.type}:
-      Value: ${entry.value.toFixed(2)}
-      Threshold: ${entry.threshold}
-      Condition: ${entry.condition === "below" ? "<" : ">"}
-      Fired: ${fired ? "✓ YES" : "✗ NO"}
-    `);
-
     if (!fired) {
       continue;
     }
 
+    const triggerEventId = `${city?.cityId || "unknown"}:${entry.type}:${eventBucket}`;
     const existingClaim = await Claim.findOne({
+      $or: [
+        { triggerEventId },
+        {
+          userId: user._id,
+          triggerType: entry.type,
+          createdAt: { $gte: graceCutoff }
+        }
+      ],
+      riderId: user._id
+    }).catch(() => Claim.findOne({
+      triggerEventId,
       userId: user._id,
-      triggerType: entry.type,
-      createdAt: { $gte: twelveHoursAgo }
-    });
+      triggerType: entry.type
+    }));
 
     if (existingClaim) {
-      console.log(`[TriggerEngine] ⚠️  Claim already exists for ${entry.type} within last 12 hours, skipping deduplication`);
       continue;
     }
 
-    console.log(`[TriggerEngine] ✓ Creating claim for ${entry.type} with ₹${entry.payout} payout`);
-
     const claim = await Claim.create({
       userId: user._id,
+      riderId: user._id,
       policyId: activePolicy._id,
+      cityId: city?.cityId || null,
+      triggerEventId,
+      disruptionDetectedAt: new Date(),
+      graceExpiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
       triggerType: entry.type,
       triggerSource,
       triggerValue: entry.value,
@@ -160,7 +165,6 @@ const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
     });
 
     const fraudResult = await fraudDetectionService.calculateFraudRiskScore(claim, user);
-    console.log(`[TriggerEngine] Fraud detection: score=${fraudResult.riskScore}, decision=${fraudResult.decision}, flags=[${fraudResult.flags.join(", ")}]`);
 
     if (fraudResult.band === "auto_approved") {
       pendingApproval += 1;
@@ -173,8 +177,6 @@ const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
     createdClaims.push(claim);
     triggeredTypes.push(entry.type);
   }
-
-  console.log(`[TriggerEngine] Evaluation complete: ${createdClaims.length} claims created (pending approval: ${pendingApproval + mediumRisk}, under_review: ${underReview})`);
 
   return {
     claims: createdClaims,
@@ -219,20 +221,6 @@ const checkTriggersForUser = async (userId, coords, options = {}) => {
     options
   );
 
-  const summary = {
-    city: user.city,
-    checked: new Date().toISOString(),
-    values: {
-      rainIntensity,
-      temperature,
-      visibility,
-      finalAQI
-    },
-    triggered: result.triggered
-  };
-
-  console.log("Trigger summary:", summary);
-
   return {
     triggered: result.claims.length > 0,
     claims: result.claims,
@@ -249,18 +237,48 @@ const checkTriggersForUser = async (userId, coords, options = {}) => {
 
 const checkTriggersForAll = async () => {
   const today = new Date();
-  const userIds = await Policy.find({
+  const policies = await Policy.find({
     status: "active",
+    paymentStatus: "paid",
+    $or: [
+      { razorpayPaymentId: { $exists: true, $nin: [null, ""] } },
+      { paymentMethod: "manual_upi", manualUtr: { $exists: true, $nin: [null, ""] } }
+    ],
     weekEndDate: { $gt: today }
-  }).distinct("userId");
+  }).populate("userId");
 
-  const results = [];
-  for (const userId of userIds) {
-    const result = await checkTriggersForUser(userId);
-    results.push(...result.claims);
+  const policiesByCity = new Map();
+  for (const policy of policies) {
+    const cityName = policy.userId?.city;
+    if (!cityName) continue;
+    const cityPolicies = policiesByCity.get(cityName) || new Map();
+    cityPolicies.set(String(policy.userId._id), policy);
+    policiesByCity.set(cityName, cityPolicies);
   }
 
-  return results;
+  const weatherService = require("./weatherService");
+  const claims = [];
+  for (const [cityName, cityPolicies] of policiesByCity) {
+    const snapshot = await weatherService.getCurrentWeatherByCity(cityName);
+    const weatherSnapshot = {
+      rainIntensity: snapshot.rainIntensity || 0,
+      dailyRainMm: snapshot.dailyRainMm || 0,
+      temperature: snapshot.temperature || 0,
+      visibility: Math.round((snapshot.visibility || 0) * 1000),
+      finalAQI: snapshot.finalAQI ?? snapshot.aqiEPA ?? 0
+    };
+
+    for (const policy of cityPolicies.values()) {
+      const result = await evaluateTriggers(
+        policy.userId._id,
+        weatherSnapshot,
+        { triggerSource: "automated" }
+      );
+      claims.push(...result.claims);
+    }
+  }
+
+  return claims;
 };
 
 module.exports = {

@@ -36,6 +36,29 @@ const getDestinationSummary = (user, mode) => {
   return "Manual transfer (no saved account)";
 };
 
+const getManualPayoutLimit = (claim, now = new Date()) => {
+  const approvedCap = Math.min(
+    Number(claim.fundApproval?.approvedAmount || claim.claimAmount),
+    Number(claim.claimAmount)
+  );
+  const priorPaidAmount = Number(claim.payoutBreakdown?.paidAmount || 0);
+  const remainingAmount = Math.max(0, approvedCap - priorPaidAmount);
+  const isModerateRisk = claim.fraudRiskScore >= 31 && claim.fraudRiskScore <= 60;
+  const instantAmount = isModerateRisk
+    ? Number(claim.payoutBreakdown?.instantAmount || Math.round(claim.claimAmount * 0.7))
+    : approvedCap;
+  const releaseAt = claim.payoutBreakdown?.pendingReleaseAt;
+  const released = !isModerateRisk || !releaseAt || new Date(releaseAt) <= now;
+  const provisionalLimit = Math.max(0, instantAmount - priorPaidAmount);
+
+  return {
+    approvedCap,
+    priorPaidAmount,
+    isModerateRisk,
+    payableNow: Math.min(remainingAmount, released ? remainingAmount : provisionalLimit)
+  };
+};
+
 /**
  * Records a manual payout performed outside the app by an administrator.
  * No automatic RazorpayX / bank transfers are ever initiated.
@@ -52,31 +75,6 @@ const recordManualPayout = async (claimOrId, { amount, mode, utr, note, adminUse
     throw error;
   }
 
-  if (claim.status === "paid") {
-    const error = new Error("This claim is already marked as paid");
-    error.statusCode = 409;
-    error.code = "CLAIM_ALREADY_PAID";
-    throw error;
-  }
-
-  if (claim.status !== "approved" || claim.fundApproval?.status !== "approved") {
-    const error = new Error("Approve the claim before recording a manual payout");
-    error.statusCode = 409;
-    error.code = "FUND_APPROVAL_REQUIRED";
-    throw error;
-  }
-
-  const approvedCap = Math.min(
-    Number(claim.fundApproval.approvedAmount || claim.claimAmount),
-    Number(claim.claimAmount)
-  );
-  const payoutAmount = Math.round(Number(amount ?? approvedCap));
-  if (!Number.isFinite(payoutAmount) || payoutAmount < 1 || payoutAmount > approvedCap) {
-    const error = new Error(`Paid amount must be between ₹1 and ₹${approvedCap}`);
-    error.statusCode = 400;
-    throw error;
-  }
-
   const cleanUtr = String(utr || "").trim();
   if (cleanUtr.length < 4) {
     const error = new Error("Enter the manual transfer UTR / transaction reference (min 4 chars)");
@@ -89,14 +87,30 @@ const recordManualPayout = async (claimOrId, { amount, mode, utr, note, adminUse
     : "UPI";
 
   const cleanNote = String(note || "").trim();
-  const destinationSummary = getDestinationSummary(claim.userId, normalizedMode);
-  const now = new Date();
   const idempotencyKey = `manual:${claim._id}:${cleanUtr}`;
-
   const existing = await Payout.findOne({ idempotencyKey });
   if (existing) {
     return { claim, payout: existing, idempotent: true };
   }
+
+  if (claim.status !== "approved" || claim.fundApproval?.status !== "approved") {
+    const error = new Error("Approve the claim before recording a manual payout");
+    error.statusCode = 409;
+    error.code = "FUND_APPROVAL_REQUIRED";
+    throw error;
+  }
+
+  const { approvedCap, priorPaidAmount, isModerateRisk, payableNow } =
+    getManualPayoutLimit(claim);
+  const payoutAmount = Math.round(Number(amount ?? payableNow));
+  if (!Number.isFinite(payoutAmount) || payoutAmount < 1 || payoutAmount > payableNow) {
+    const error = new Error(`Paid amount must be between ₹1 and ₹${payableNow} at this stage`);
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const destinationSummary = getDestinationSummary(claim.userId, normalizedMode);
+  const now = new Date();
 
   const payout = await Payout.create({
     claimId: claim._id,
@@ -116,20 +130,26 @@ const recordManualPayout = async (claimOrId, { amount, mode, utr, note, adminUse
     processedAt: now
   });
 
-  claim.status = "paid";
-  claim.paymentStatus = "processed";
+  const totalPaidAmount = priorPaidAmount + payoutAmount;
+  const isFullyPaid = totalPaidAmount >= approvedCap;
+  claim.status = isFullyPaid ? "paid" : "approved";
+  claim.paymentStatus = isFullyPaid ? "processed" : "awaiting_manual_payout";
   claim.utr = cleanUtr;
   claim.payoutSentAt = now;
   claim.payoutBreakdown = {
+    ...(claim.payoutBreakdown?.toObject?.() || claim.payoutBreakdown || {}),
     totalAmount: claim.claimAmount,
-    paidAmount: payoutAmount
+    paidAmount: totalPaidAmount,
+    ...(isModerateRisk
+      ? { pendingAmount: Math.max(0, claim.claimAmount - totalPaidAmount) }
+      : {})
   };
   claim.statusHistory = claim.statusHistory || [];
   claim.statusHistory.push({
-    status: "paid",
+    status: claim.status,
     actorRole: "admin",
     actorId: adminUser?._id || null,
-    title: "Paid manually by admin",
+    title: isFullyPaid ? "Paid manually by admin" : "Provisional payout tranche recorded",
     note: `₹${payoutAmount} via ${normalizedMode} · Ref/UTR: ${cleanUtr}${cleanNote ? ` · ${cleanNote}` : ""}`,
     timestamp: now
   });
@@ -142,5 +162,6 @@ const recordManualPayout = async (claimOrId, { amount, mode, utr, note, adminUse
 module.exports = {
   recordManualPayout,
   getDestinationSummary,
-  hasCompleteBank
+  hasCompleteBank,
+  getManualPayoutLimit
 };

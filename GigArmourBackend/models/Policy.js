@@ -29,7 +29,7 @@ const policySchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["active", "expired", "cancelled"],
+      enum: ["pending_verification", "active", "rejected", "expired", "cancelled"],
       default: "active",
       index: true
     },
@@ -37,9 +37,18 @@ const policySchema = new mongoose.Schema(
     renewalCount: { type: Number, default: 0 },
     razorpayOrderId: { type: String, sparse: true, index: true },
     razorpayPaymentId: { type: String, sparse: true, unique: true, index: true },
+    paymentMethod: {
+      type: String,
+      enum: ["razorpay", "manual_upi"],
+      default: "razorpay"
+    },
+    manualUtr: { type: String, sparse: true, unique: true, index: true },
+    paymentRejectionReason: { type: String, default: "" },
+    paymentReviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    paymentReviewedAt: { type: Date, default: null },
     paymentStatus: {
       type: String,
-      enum: ["paid", "pending"],
+      enum: ["paid", "pending", "rejected"],
       default: "pending"
     },
     expiredAt: { type: Date },
@@ -86,6 +95,16 @@ const policySchema = new mongoose.Schema(
 
 // Prevent multiple active policies for the same user in the same week
 policySchema.index({ userId: 1, weekStartDate: 1 }, { unique: true });
+policySchema.index(
+  { userId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      paymentMethod: "manual_upi",
+      status: "pending_verification"
+    }
+  }
+);
 
 // Index for querying active policies by user
 policySchema.index({ userId: 1, status: 1, weekEndDate: 1 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
@@ -23,6 +23,7 @@ import {
 import api from "../api/axios";
 import Navbar from "../components/Navbar";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
 import { openRazorpayCheckout } from "../utils/razorpay";
 
@@ -48,10 +49,12 @@ const formatDate = (value) => {
 
 const PolicyPage = () => {
   const { user } = useAuth();
+  const { isDark } = useTheme();
   const [searchParams] = useSearchParams();
   const [activePolicy, setActivePolicy] = useState(null);
   const [policyHistory, setPolicyHistory] = useState([]);
   const [plans, setPlans] = useState([]);
+  const [cities, setCities] = useState([]);
   const [platforms, setPlatforms] = useState([]);
   const [defaultPlanKey, setDefaultPlanKey] = useState("silver");
   const [paymentGateway, setPaymentGateway] = useState(null);
@@ -60,6 +63,8 @@ const PolicyPage = () => {
   const [coords, setCoords] = useState(null);
   const [accuracy, setAccuracy] = useState(null);
   const [buying, setBuying] = useState(false);
+  const [manualSubmitting, setManualSubmitting] = useState(false);
+  const [manualUtr, setManualUtr] = useState("");
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({
     city: "",
@@ -69,7 +74,7 @@ const PolicyPage = () => {
     workHoursPerDay: ""
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       const [policyRes, historyRes, metaRes, meRes] = await Promise.all([
         api.get("/policies/active"),
@@ -85,6 +90,7 @@ const PolicyPage = () => {
       const meUser = meRes.data?.user || user || {};
       const planList = meta.plans || [];
       setPlans(planList);
+      setCities(meta.cities || []);
       setPlatforms(meta.platforms || []);
       setDefaultPlanKey(meta.defaultPlan || planList?.[0]?.name || "silver");
       setPaymentGateway(meta.paymentGateway || null);
@@ -125,12 +131,20 @@ const PolicyPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchParams, user]);
 
   useEffect(() => {
     loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const refreshVisiblePolicy = () => {
+      if (document.visibilityState === "visible") loadData();
+    };
+    const intervalId = window.setInterval(refreshVisiblePolicy, 15000);
+    document.addEventListener("visibilitychange", refreshVisiblePolicy);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshVisiblePolicy);
+    };
+  }, [loadData]);
 
   useEffect(() => {
     const urlPlan = searchParams.get("plan")?.toLowerCase();
@@ -266,7 +280,44 @@ const PolicyPage = () => {
   };
 
   const selectedPlanObj = plans.find((p) => p.name === selectedPlanKey) || plans[0];
-  const selectedPremium = selectedPlanObj?.weeklyPrice ?? null;
+  const selectedCity = cities.find(
+    (city) => city.name.toLowerCase() === String(form.city || "").toLowerCase()
+  );
+  const getPlanPrice = (plan) =>
+    selectedCity
+      ? Math.round(selectedCity.weeklyPremiumInr * (plan?.premiumMultiplier ?? 1))
+      : plan?.weeklyPrice ?? null;
+  const selectedPremium = getPlanPrice(selectedPlanObj);
+  const pendingManualPolicy = policyHistory.find(
+    (policy) => policy.paymentMethod === "manual_upi" && policy.status === "pending_verification"
+  );
+
+  const handleSubmitManualPayment = async (event) => {
+    event.preventDefault();
+    const cleanUtr = manualUtr.trim().toUpperCase();
+    if (!/^[A-Z0-9-]{4,80}$/.test(cleanUtr)) {
+      toast.error("Enter a valid UTR / transaction reference");
+      return;
+    }
+    if (!selectedPlanKey) {
+      toast.error("Select a plan first");
+      return;
+    }
+    setManualSubmitting(true);
+    try {
+      const response = await api.post("/policies/manual-payment", {
+        plan: selectedPlanKey,
+        utr: cleanUtr
+      });
+      setManualUtr("");
+      toast.success(response.data?.message || "Payment submitted for review");
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Unable to submit manual payment");
+    } finally {
+      setManualSubmitting(false);
+    }
+  };
 
   const coverageRows = useMemo(() => {
     const details = activePolicy?.coverageDetails || selectedPlanObj?.coverageDetails;
@@ -286,25 +337,22 @@ const PolicyPage = () => {
   }, [activePolicy, selectedPlanObj]);
 
   return (
-    <div className="min-h-screen text-zinc-900 dark:text-zinc-100">
+    <div className={`${isDark ? "precision-shell" : ""} min-h-screen text-zinc-900 dark:text-zinc-100`}>
       <Navbar />
       <main className="mx-auto w-full max-w-5xl space-y-6 px-5 py-10 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-[#fb923c]">
-              Plans &amp; Coverage Pass
+              Plans
             </p>
             <h1 className="font-display mt-1 text-3xl font-bold text-zinc-950 dark:text-white">
-              {activePolicy ? "Your Active Policy" : "Buy a Weekly Plan"}
+              {activePolicy ? "Active policy" : "Choose plan"}
             </h1>
-            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-              Weekly coverage powered by live Razorpay checkout and Tomorrow.io triggers.
-            </p>
           </div>
           {paymentGateway && !paymentGateway.configured && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
               <AlertTriangle className="h-3.5 w-3.5" />
-              Payment Gateway Unavailable
+              Payment unavailable
             </span>
           )}
         </div>
@@ -350,7 +398,7 @@ const PolicyPage = () => {
 
                     <div className="rounded-xl border border-white/10 bg-white/[0.06] px-6 py-4">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-400">
-                        Weekly Premium Paid
+                        Premium
                       </p>
                       <p className="font-display tabular-nums mt-1.5 text-3xl font-bold text-white">
                         ₹{activePolicy.premium}
@@ -367,9 +415,6 @@ const PolicyPage = () => {
                     <h3 className="font-display text-lg font-bold text-zinc-950 dark:text-white">
                       Covered Triggers &amp; Payouts
                     </h3>
-                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                      Verified live via Tomorrow.io.
-                    </p>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
@@ -377,7 +422,7 @@ const PolicyPage = () => {
                         <tr>
                           <th className="px-6 py-3.5 sm:px-7">Trigger</th>
                           <th className="px-6 py-3.5">Threshold</th>
-                          <th className="px-6 py-3.5 text-right sm:px-7">Guaranteed Payout</th>
+                          <th className="px-6 py-3.5 text-right sm:px-7">Payout</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -417,14 +462,14 @@ const PolicyPage = () => {
                         Available Weekly Plans
                       </h3>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Next purchase or plan switch unlocks after {formatDate(activePolicy.weekEndDate)}.
+                        Switch after {formatDate(activePolicy.weekEndDate)}.
                       </p>
                     </div>
                   </div>
                   <div className="grid gap-3.5 md:grid-cols-3">
                     {plans.map((plan) => {
                       const isCurrent = activePolicy.plan === plan.name;
-                      const estPrice = plan.weeklyPrice ?? null;
+                      const estPrice = getPlanPrice(plan);
                       return (
                         <div
                           key={plan.name}
@@ -440,7 +485,7 @@ const PolicyPage = () => {
                             </span>
                             {isCurrent && (
                               <span className="rounded-full bg-[#ea580c] px-2 py-0.5 text-[10px] font-bold text-white">
-                                Current Plan
+                                Current
                               </span>
                             )}
                           </div>
@@ -448,7 +493,6 @@ const PolicyPage = () => {
                             {isCurrent ? `₹${activePolicy.premium}` : estPrice != null ? `₹${estPrice}` : "—"}
                             <span className="ml-1 text-xs font-normal text-zinc-500">/week</span>
                           </p>
-                          <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">{plan.description}</p>
                         </div>
                       );
                     })}
@@ -460,26 +504,35 @@ const PolicyPage = () => {
               <section className="card-premium p-6 sm:p-8 space-y-6">
                 <div>
                   <h2 className="text-xl font-bold text-zinc-950 dark:text-white">
-                    Choose a Weekly Plan
+                    Choose a plan
                   </h2>
-                  <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-                    Select a tier and complete payment securely via Razorpay. No free/bypass activation is enabled.
-                  </p>
                 </div>
 
                 {paymentGateway && !paymentGateway.configured && (
                   <div className="flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>
-                      Razorpay API keys (`RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`) are missing on the server. Add them to enable checkout.
+                      Checkout unavailable · add Razorpay keys on the server.
                     </span>
                   </div>
+                )}
+                {pendingManualPolicy && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                    UPI reference{" "}
+                    <span className="font-mono font-semibold">{pendingManualPolicy.manualUtr}</span>{" "}
+                    is awaiting admin verification.
+                  </div>
+                )}
+                {selectedCity && (
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {selectedCity.riskTier} city tier · base ₹{selectedCity.weeklyPremiumInr}/week · {selectedCity.name}
+                  </p>
                 )}
 
                 <div className="grid gap-3.5 md:grid-cols-3">
                   {plans.map((plan) => {
                     const selected = selectedPlanKey === plan.name;
-                    const price = plan.weeklyPrice ?? null;
+                    const price = getPlanPrice(plan);
                     const isRecommended = plan.name === defaultPlanKey;
                     return (
                       <button
@@ -516,9 +569,6 @@ const PolicyPage = () => {
                             /week
                           </span>
                         </p>
-                        <p className={`mt-2 text-xs leading-relaxed ${selected ? "text-zinc-200" : "text-zinc-600 dark:text-zinc-400"}`}>
-                          {plan.description}
-                        </p>
                         <p className={`mt-3 text-[11px] font-semibold ${selected ? "text-[#fb923c]" : "text-zinc-500"}`}>
                           {Object.keys(plan.coverageDetails || {}).length} triggers ·{" "}
                           {(plan.payoutMultiplier * 100).toFixed(0)}% payouts
@@ -536,12 +586,12 @@ const PolicyPage = () => {
                       <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                         {form.city
                           ? `${form.city}${form.pincode ? ` · ${form.pincode}` : ""}`
-                          : "Location not detected yet"}
+                          : "Location needed"}
                       </p>
                       <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                         {coords
                           ? `${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}${accuracy != null ? ` · ${formatAccuracy(accuracy)}` : ""}`
-                          : "Auto-detected via GPS"}
+                          : "GPS"}
                       </p>
                     </div>
                   </div>
@@ -625,7 +675,11 @@ const PolicyPage = () => {
                 <button
                   type="button"
                   onClick={handleBuyWithRazorpay}
-                  disabled={buying || (paymentGateway && !paymentGateway.configured)}
+                  disabled={
+                    buying ||
+                    Boolean(pendingManualPolicy) ||
+                    (paymentGateway && !paymentGateway.configured)
+                  }
                   className="btn-emerald w-full py-3.5 text-sm"
                 >
                   <CreditCard className="h-4 w-4" />
@@ -636,6 +690,45 @@ const PolicyPage = () => {
                       : `Buy ${selectedPlanObj?.label || "Plan"} with Razorpay`}
                   {!buying && <ArrowRight className="h-4 w-4" />}
                 </button>
+
+                {paymentGateway?.manualUpiId ? (
+                  <form
+                    onSubmit={handleSubmitManualPayment}
+                    className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#0b0c0e]"
+                  >
+                    <div className="flex items-start gap-2">
+                      <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <div>
+                        <p className="text-sm font-semibold text-zinc-950 dark:text-white">Manual UPI</p>
+                        <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
+                          Pay ₹{selectedPremium ?? "—"} to{" "}
+                          <span className="font-mono font-semibold">{paymentGateway.manualUpiId}</span>, then submit your UTR.
+                        </p>
+                      </div>
+                    </div>
+                    <input
+                      value={manualUtr}
+                      onChange={(event) => setManualUtr(event.target.value)}
+                      className="input-premium font-mono"
+                      placeholder="UPI transaction reference"
+                      aria-label="UPI transaction reference"
+                      minLength={4}
+                      maxLength={80}
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={manualSubmitting || Boolean(pendingManualPolicy)}
+                      className="btn-secondary w-full py-3 text-sm"
+                    >
+                      {manualSubmitting ? "Submitting reference…" : "Submit UPI reference"}
+                    </button>
+                  </form>
+                ) : (
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Manual UPI is unavailable until the pilot UPI ID is configured.
+                  </p>
+                )}
               </section>
             )}
 
@@ -655,7 +748,7 @@ const PolicyPage = () => {
                         <th className="px-5 py-3">Plan</th>
                         <th className="px-5 py-3">Period</th>
                         <th className="px-5 py-3">Premium</th>
-                        <th className="px-5 py-3">Razorpay Payment</th>
+                        <th className="px-5 py-3">Payment Reference</th>
                         <th className="px-5 py-3">Status</th>
                       </tr>
                     </thead>
@@ -672,18 +765,25 @@ const PolicyPage = () => {
                             ₹{p.premium}
                           </td>
                           <td className="px-5 py-3 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                            {p.razorpayPaymentId || "Legacy / Pre-Razorpay"}
+                            {p.manualUtr || p.razorpayPaymentId || "Legacy / Pre-Razorpay"}
                           </td>
                           <td className="px-5 py-3">
                             <span
                               className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold capitalize ${
                                 p.isActive
                                   ? "bg-orange-50 text-[#c2410c] dark:bg-[#ea580c]/15 dark:text-[#fb923c]"
-                                  : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                                  : p.status === "pending_verification"
+                                    ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                                    : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
                               }`}
                             >
-                              {p.isActive ? "active" : p.status}
+                              {p.isActive ? "Active" : formatLabel(p.status)}
                             </span>
+                            {p.paymentRejectionReason && (
+                              <p className="mt-1 text-xs text-rose-600 dark:text-rose-300">
+                                  {p.paymentRejectionReason}
+                              </p>
+                            )}
                           </td>
                         </tr>
                       ))}

@@ -11,9 +11,13 @@ const { logAdminAction } = require("../services/auditLogService");
 /* Claims State Machine                                               */
 /* ------------------------------------------------------------------ */
 const ALLOWED_TRANSITIONS = {
-  pending_approval: ["under_review", "approved", "rejected"],
+  triggered: ["scored"],
+  scored: ["pending_approval", "under_review", "provisional", "held", "approved"],
+  pending_approval: ["under_review", "approved", "rejected", "held"],
   under_review: ["approved", "rejected", "pending_approval"],
   approved: ["paid"],
+  provisional: ["under_review", "approved", "rejected"],
+  held: ["under_review", "approved", "rejected"],
   rejected: ["under_review"],
   paid: []
 };
@@ -50,6 +54,8 @@ const adminClaimsQuerySchema = z.object({
       "all",
       "pending_approval",
       "under_review",
+      "provisional",
+      "held",
       "approved",
       "rejected",
       "paid"
@@ -110,7 +116,7 @@ const sanitizeClaimForRider = (claim) => {
     appeal: obj.appeal,
     createdAt: obj.createdAt,
     updatedAt: obj.updatedAt,
-    canAppeal: obj.status === "rejected" && !obj.appeal?.isAppealed
+    canAppeal: ["rejected", "held"].includes(obj.status) && !obj.appeal?.isAppealed
   };
 };
 
@@ -188,14 +194,14 @@ const claimsController = {
               pendingApprovalAmount: {
                 $sum: {
                   $cond: [
-                    { $in: ["$status", ["pending_approval", "under_review", "approved"]] },
+                    { $in: ["$status", ["pending_approval", "provisional", "held", "under_review", "approved"]] },
                     "$claimAmount",
                     0
                   ]
                 }
               },
               underReviewCount: {
-                $sum: { $cond: [{ $eq: ["$status", "under_review"] }, 1, 0] }
+                $sum: { $cond: [{ $in: ["$status", ["under_review", "held"]] }, 1, 0] }
               }
             }
           }
@@ -332,9 +338,9 @@ const claimsController = {
         return res.status(404).json({ message: "Claim not found" });
       }
 
-      if (claim.status !== "rejected") {
+      if (!["rejected", "held"].includes(claim.status)) {
         return res.status(409).json({
-          message: "Only rejected claims can be appealed",
+          message: "Only held or rejected claims can be appealed",
           code: "APPEAL_INVALID_STATE"
         });
       }
@@ -534,9 +540,9 @@ const claimsController = {
         failedPayoutsCount,
         totalClaimsCount
       ] = await Promise.all([
-        Claim.countDocuments({ status: "under_review" }),
+        Claim.countDocuments({ status: { $in: ["under_review", "held"] } }),
         Claim.countDocuments({ "appeal.isAppealed": true, "appeal.decision": "pending" }),
-        Claim.countDocuments({ status: "pending_approval" }),
+        Claim.countDocuments({ status: { $in: ["pending_approval", "provisional"] } }),
         Payout.countDocuments({ status: "failed" }),
         Claim.countDocuments({})
       ]);
@@ -589,7 +595,7 @@ const claimsController = {
         return res.status(404).json({ message: "Claim not found" });
       }
       const previousStatus = claim.status;
-      if (!["pending_approval", "under_review"].includes(claim.status)) {
+      if (!["pending_approval", "under_review", "held", "provisional"].includes(claim.status)) {
         return res.status(409).json({
           message: `Claim in '${claim.status}' state cannot be adjudicated`,
           code: "INVALID_FUND_APPROVAL_STATE"

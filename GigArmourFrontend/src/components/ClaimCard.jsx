@@ -19,11 +19,14 @@ const triggerIcons = {
 };
 
 const statusConfig = {
-  paid: { label: "Paid", color: "bg-orange-50 text-[#c2410c] ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-200", dot: "bg-[#ea580c]" },
-  pending_approval: { label: "Awaiting Admin Approval", color: "bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:ring-zinc-700", dot: "bg-zinc-500" },
-  under_review: { label: "Under Review", color: "bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-500/15 dark:text-zinc-200 dark:ring-zinc-600", dot: "bg-zinc-500" },
+  paid: { label: "Paid", color: "bg-orange-50 text-[#c2410c] ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-500/30", dot: "bg-[#ea580c]" },
+  provisional: { label: "Provisional", color: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/30", dot: "bg-amber-500" },
+  held: { label: "Held", color: "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/30", dot: "bg-rose-500" },
+  appealed: { label: "Appealed", color: "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-400/30", dot: "bg-indigo-500" },
+  pending_approval: { label: "Pending", color: "bg-zinc-100 text-zinc-800 ring-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:ring-zinc-700", dot: "bg-zinc-500" },
+  under_review: { label: "Review", color: "bg-zinc-100 text-zinc-800 ring-zinc-300 dark:bg-zinc-500/15 dark:text-zinc-200 dark:ring-zinc-600", dot: "bg-zinc-500" },
   rejected: { label: "Rejected", color: "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/30", dot: "bg-rose-500" },
-  approved: { label: "Approved · Awaiting Manual Payout", color: "bg-orange-50 text-[#c2410c] ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-500/30", dot: "bg-[#ea580c]" }
+  approved: { label: "Approved", color: "bg-orange-50 text-[#c2410c] ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-500/30", dot: "bg-[#ea580c]" }
 };
 
 const formatLabel = (key) =>
@@ -108,19 +111,34 @@ const ClaimCard = ({ claim, onAppeal }) => {
         </div>
       </div>
 
+      {(status === "provisional" || claim?.payoutBreakdown?.instantAmount) && (
+        <div className="mt-4 rounded-2xl border border-amber-200/80 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span className="text-amber-900 dark:text-amber-200">Payout split</span>
+            <span className="font-mono text-amber-700 dark:text-amber-300">
+              ₹{claim?.payoutBreakdown?.instantAmount || Math.round(claimAmount * 0.7)} / ₹{claim?.payoutBreakdown?.pendingAmount || Math.round(claimAmount * 0.3)}
+            </span>
+          </div>
+          <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+            <div className="h-full w-[70%] bg-emerald-500" />
+            <div className="h-full w-[30%] bg-amber-500" />
+          </div>
+          <p className="mt-2 text-[11px] text-amber-800/80 dark:text-amber-200/80">70% now · 30% after review</p>
+        </div>
+      )}
       {status === "pending_approval" && (
         <div className="mt-4 rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-500/10 dark:text-zinc-200">
-          Weather trigger verified — queued for admin fund approval.
+          Verified · pending approval.
         </div>
       )}
       {status === "under_review" && (
         <div className="mt-4 rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-500/10 dark:text-zinc-200">
-          This claim is under high-risk review. No payout has been released yet.
+          Manual review · payout held.
         </div>
       )}
       {status === "approved" && (
         <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs font-medium text-[#c2410c] dark:border-orange-500/30 dark:bg-[#ea580c]/10 dark:text-[#fb923c]">
-          ₹{claim?.fundApproval?.approvedAmount || claimAmount} approved — awaiting manual transfer by admin to your saved UPI or bank account.
+          ₹{claim?.fundApproval?.approvedAmount || claimAmount} approved · transfer pending.
         </div>
       )}
       {status === "paid" && (
@@ -135,13 +153,13 @@ const ClaimCard = ({ claim, onAppeal }) => {
         </div>
       )}
       {status === "rejected" && claim?.fundApproval?.adminNote && (
-        <div className="mt-4 rounded-xl border border-zinc-300 bg-rose-50/80 px-4 py-3 text-xs font-medium text-rose-800 dark:border-zinc-700 dark:bg-rose-500/10 dark:text-rose-300">
+        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50/80 px-4 py-3 text-xs font-medium text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
           Admin note: {claim.fundApproval.adminNote}
         </div>
       )}
       {claim?.paymentStatus === "awaiting_upi" && status === "approved" && (
         <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-          Add your UPI ID or bank account details in your profile so admin can pay you manually.
+          Add UPI details in Profile for payout.
         </div>
       )}
 
@@ -149,10 +167,10 @@ const ClaimCard = ({ claim, onAppeal }) => {
         <button
           type="button"
           onClick={() => onAppeal?.()}
-          className="btn-secondary mt-4 w-full justify-start border-zinc-300 text-rose-700 hover:bg-rose-50 dark:border-zinc-700 dark:text-rose-300 dark:hover:bg-rose-500/10"
+          className="btn-secondary mt-4 w-full justify-center border-rose-200 text-rose-700 hover:border-rose-300 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
         >
           <ShieldAlert className="h-4 w-4 shrink-0 text-rose-500" />
-          Appeal Decision
+          Appeal claim
         </button>
       )}
 

@@ -19,12 +19,12 @@ const PAYOUT_RULES = {
     description: "Low risk — awaiting manual admin fund approval"
   },
   moderate: {
-    status: "pending_approval",
+    status: "provisional",
     recommendation: "review_carefully",
-    description: "Medium risk — awaiting careful admin review"
+    description: "Medium risk — 70% provisional payout plus 30% held for 24h verification"
   },
   under_review: {
-    status: "under_review",
+    status: "held",
     recommendation: "high_risk_hold",
     description: "High risk — held for manual admin review"
   }
@@ -34,7 +34,8 @@ const PAYOUT_RULES = {
 const LAYER_CAPS = {
   gps: 35,       // GPS & Location Integrity
   behavioral: 35, // Behavioral Anomaly
-  network: 30    // Network Graph & Velocity
+  network: 30,   // Network Graph & Velocity
+  crossCheck: 30 // External and identity corroboration
 };
 
 // Network graph thresholds

@@ -22,6 +22,12 @@ const claimSchema = new mongoose.Schema(
       enum: ["automated", "manual_check", "admin_simulator"],
       default: "automated"
     },
+    cityId: { type:String, index:true, default:null },
+    triggerEventId: { type:String, sparse:true, index:true },
+    riderId: { type:mongoose.Schema.Types.ObjectId, ref:"User", index:true },
+    disruptionDetectedAt: { type:Date, default:null },
+    graceExpiresAt: { type:Date, default:null },
+    reviewDueAt: { type:Date, default:null },
     triggerValue: { type: Number, required: true },
     threshold: { type: Number, required: true },
     thresholdSnapshot: { type: mongoose.Schema.Types.Mixed },
@@ -38,8 +44,13 @@ const claimSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: [
+        "triggered",
+        "scored",
         "pending_approval",
         "under_review",
+        "provisional",
+        "held",
+        "appealed",
         "approved",
         "rejected",
         "paid"
@@ -81,7 +92,11 @@ const claimSchema = new mongoose.Schema(
     },
     payoutBreakdown: {
       totalAmount: { type: Number, default: 0 },
-      paidAmount: { type: Number, default: 0 }
+      paidAmount: { type: Number, default: 0 },
+      instantAmount: { type: Number },
+      pendingAmount: { type: Number },
+      pendingForHours: { type: Number },
+      pendingReleaseAt: { type: Date }
     },
 
     // Fraud risk scoring (0-100)
@@ -94,14 +109,15 @@ const claimSchema = new mongoose.Schema(
       layerScores: {
         gps: { type: Number, default: 0 },
         behavioral: { type: Number, default: 0 },
-        network: { type: Number, default: 0 }
+        network: { type: Number, default: 0 },
+        crossCheck: { type: Number, default: 0 }
       },
       signals: [
         {
           code: { type: String },
           layer: {
             type: String,
-            enum: ["gps", "behavioral", "network"]
+            enum: ["gps", "behavioral", "network", "cross_check"]
           },
           severity: {
             type: String,
@@ -113,6 +129,14 @@ const claimSchema = new mongoose.Schema(
       ],
       evaluatedAt: { type: Date }
     },
+    riskBreakdown: [
+      {
+        ruleName: { type:String },
+        layer: { type:String, enum:["gps","behavioral","network","cross_check"] },
+        weight: { type:Number, default:0 },
+        explanation: { type:String }
+      }
+    ],
 
     // Appeal tracking
     appeal: {
@@ -157,6 +181,8 @@ const claimSchema = new mongoose.Schema(
 // Indexes for common queries
 claimSchema.index({ userId: 1, status: 1 });
 claimSchema.index({ status: 1, createdAt: -1 });
+claimSchema.index({ riderId:1, triggerEventId:1 }, { unique:true, sparse:true });
+claimSchema.index({ cityId:1, status:1, createdAt:-1 }, { sparse:true });
 // Indexes for admin query patterns (fraudRiskScore is already indexed on the field)
 
 module.exports = mongoose.model("Claim", claimSchema);

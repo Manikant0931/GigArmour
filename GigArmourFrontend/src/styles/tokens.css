@@ -1,0 +1,136 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap");
+
+:root {
+  --canvas: #09090b;
+  --surface: #111114;
+  --elevated: #18181b;
+  --border: rgba(255, 255, 255, 0.08);
+  --text: #fafafa;
+  --muted: #a1a1aa;
+  --emerald: #10b981;
+  --amber: #f59e0b;
+  --rose: #ef4444;
+  --indigo: #6366f1;
+  --font-ui: "Inter", sans-serif;
+  --font-heading: "Plus Jakarta Sans", "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --shadow-card: 0 18px 50px -28px rgba(0, 0, 0, 0.78);
+  --glow-indigo: 0 0 44px rgba(99, 102, 241, 0.16);
+}
+
+.font-heading,
+.font-display,
+h1,
+h2,
+h3 {
+  font-family: var(--font-heading);
+  letter-spacing: -0.035em;
+}
+
+body,
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-ui);
+}
+
+.tabular-nums,
+table,
+.metric,
+.provisional-split,
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+.precision-shell {
+  position: relative;
+  isolation: isolate;
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.precision-shell::before {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 82% 2%, rgba(99, 102, 241, 0.09), transparent 28rem),
+    radial-gradient(ellipse at 9% 36%, rgba(16, 185, 129, 0.035), transparent 22rem),
+    linear-gradient(180deg, #09090b 0%, #0c0c10 52%, #09090b 100%);
+  content: "";
+  pointer-events: none;
+}
+
+.precision-card {
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(145deg, rgba(255,255,255,0.025), transparent 42%),
+    var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card), 0 1px 0 rgba(255,255,255,0.035) inset;
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.precision-card:hover {
+  border-color: rgba(255,255,255,0.13);
+  box-shadow: var(--shadow-card), 0 1px 0 rgba(255,255,255,0.04) inset, var(--glow-indigo);
+}
+
+.precision-card:focus-within {
+  border-color: rgba(99,102,241,0.55);
+  box-shadow: 0 0 0 3px rgba(99,102,241,0.14), var(--shadow-card);
+}
+
+.precision-shell ::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border: 2px solid #111114;
+}
+
+.precision-shell ::-webkit-scrollbar-thumb:hover {
+  background: #6366f1;
+}
+
+.precision-shell ::selection {
+  background: rgba(99,102,241,0.35);
+  color: #fff;
+}
+
+.dark-accent-text {
+  background: linear-gradient(110deg, #c2410c 0%, #ea580c 52%, #f97316 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html.dark .dark-accent-text {
+  background: linear-gradient(110deg, #a5b4fc 0%, #818cf8 48%, #c4b5fd 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dark-panel-noise {
+  position: relative;
+  isolation: isolate;
+}
+
+.dark-panel-noise::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-image: radial-gradient(rgba(255,255,255,0.15) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
+  content: "";
+  opacity: 0.055;
+  pointer-events: none;
+}

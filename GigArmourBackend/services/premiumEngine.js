@@ -3,34 +3,8 @@ const axios = require("axios");
 const User = require("../models/User");
 const RiskProfile = require("../models/RiskProfile");
 const PolicyPlan = require("../models/PolicyPlan");
-const { getPlanByKey, getAllPlans, applyMultiplier } = require("../config/policyPlans");
-
-const CITY_RISK_MAP = {
-  Mumbai: 0.9,
-  Delhi: 0.85,
-  Chennai: 0.75,
-  Kolkata: 0.8,
-  Bengaluru: 0.6,
-  Bangalore: 0.6,
-  Pune: 0.55,
-  Jaipur: 0.65,
-  Mathura: 0.55,
-  Lucknow: 0.7,
-  Kanpur: 0.75,
-  Agra: 0.6,
-  Meerut: 0.65,
-  Kheri: 0.55,
-  Lakhimpur: 0.55,
-  Noida: 0.7,
-  Ghaziabad: 0.7,
-  Varanasi: 0.65,
-  Allahabad: 0.65,
-  Prayagraj: 0.65,
-  Hyderabad: 0.65,
-  Ahmedabad: 0.6,
-  Surat: 0.65,
-  Bhopal: 0.55
-};
+const { getPlanByKey } = require("../config/policyPlans");
+const { getCityByName } = require("../config/cities");
 
 const BASE_WEEKLY_PREMIUM_BY_TIER = {
   low: 20,
@@ -68,7 +42,9 @@ const fetchRealtimeMetrics = async (location) => {
 };
 
 const getCityRiskFactor = (city) => {
-  return CITY_RISK_MAP[city] ?? CITY_RISK_MAP[city?.trim()] ?? 0.5;
+  const canonical = getCityByName(city);
+  if (!canonical) return 0.5;
+  return canonical.riskTier === "high" ? 0.85 : canonical.riskTier === "medium" ? 0.60 : 0.35;
 };
 
 const getRiskTierFromScore = (score) => {
@@ -95,11 +71,17 @@ const calculatePremiumQuote = async (riskProfile, planKey) => {
   }
 
   const planDoc = await PolicyPlan.findOne({ name: planKey, isActive: true }).lean();
-  const baseWeeklyPremium = planDoc?.weeklyPrice ?? plan.weeklyPrice ?? 60;
+  const city = getCityByName(riskProfile.city);
+  const baseWeeklyPremium =
+    city?.weeklyPremiumInr ??
+    BASE_WEEKLY_PREMIUM_BY_TIER[riskProfile.riskTier] ??
+    planDoc?.weeklyPrice ??
+    plan.weeklyPrice ??
+    60;
   const cityRiskFactor = riskProfile.locationRiskFactor ?? getCityRiskFactor(riskProfile.city);
   const planMultiplier = planDoc?.premiumMultiplier ?? plan.premiumMultiplier;
 
-  const finalWeeklyPremium = Math.max(1, Math.round(baseWeeklyPremium));
+  const finalWeeklyPremium = Math.max(1, Math.round(baseWeeklyPremium * planMultiplier));
   const weatherAdjustmentFactor = 1.0;
   const activityAdjustmentFactor = 1.0;
 
@@ -123,6 +105,8 @@ const calculatePremiumQuote = async (riskProfile, planKey) => {
 
   return {
     plan: planKey,
+    city: city?.name || riskProfile.city || null,
+    riskTier: city?.riskTier || riskProfile.riskTier || null,
     currency: "INR",
     baseWeeklyPremium,
     cityRiskFactor,
@@ -143,7 +127,6 @@ const calculatePremiumQuote = async (riskProfile, planKey) => {
  * @returns {Object} The saved RiskProfile document
  */
 const calculateRiskProfile = async (userId) => {
-  console.log("[PremiumEngine] Starting for userId:", userId);
   const user = await User.findById(userId);
   if (!user) {
     throw new Error("User not found");
@@ -165,8 +148,6 @@ const calculateRiskProfile = async (userId) => {
         ? `${user.location.lat},${user.location.lon}`
         : `${user.city} India`;
     const weatherValues = await fetchRealtimeMetrics(locationParam);
-    console.log("[PremiumEngine] Tomorrow.io response:", JSON.stringify(weatherValues, null, 2));
-
     const rainIntensity = weatherValues.rainIntensity || 0;
     const pm25 = weatherValues.particulateMatter25 || 0;
     const finalAQI = estimateAqiFromPm25(pm25);
@@ -207,39 +188,16 @@ const calculateRiskProfile = async (userId) => {
     { returnDocument: "after", upsert: true, setDefaultsOnInsert: true }
   );
 
-  console.log(
-    "[PremiumEngine] Calculated riskScore:",
-    riskScore,
-    "tier:",
-    riskTier,
-    "premium:",
-    weeklyPremium
-  );
-
   return riskProfile;
-};
-
-const recalculateAll = async () => {
-  const users = await User.find({ role: "rider" });
-  const results = [];
-
-  for (const user of users) {
-    const profile = await calculateRiskProfile(user._id);
-    results.push(profile);
-  }
-
-  return results;
 };
 
 module.exports = {
   calculatePremiumQuote,
   calculateRiskProfile,
-  recalculateAll,
   estimateAqiFromPm25,
   getCityRiskFactor,
   getRiskTierFromScore,
   getPlanByKey,
   getBaseWeeklyPremium,
-  CITY_RISK_MAP,
   BASE_WEEKLY_PREMIUM_BY_TIER
 };

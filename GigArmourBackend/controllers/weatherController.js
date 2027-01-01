@@ -1,7 +1,7 @@
 const weatherService = require("../services/weatherService");
 const Policy = require("../models/Policy");
-const User = require("../models/User");
 const { logAdminAction } = require("../services/auditLogService");
+const { CITIES } = require("../config/cities");
 
 const weatherController = {
   getWeatherSnapshot: async (req, res) => {
@@ -33,8 +33,6 @@ const weatherController = {
           }
         });
       }
-
-      console.log(`[WeatherController] User ${req.user._id || req.user.id} simulating weather: city=${city}, condition=${condition}, value=${value}`);
 
       const summary = await weatherService.simulateWeatherEvent(city, condition, Number(value));
       
@@ -75,8 +73,6 @@ const weatherController = {
         response.results.claimedUsers = summary.claimedUsers;
       }
 
-      console.log(`[WeatherController] ✓ Simulation response sent: ${summary.claimsCreated} claims`);
-
       // Audit log for trigger simulation
       await logAdminAction({
         req,
@@ -113,7 +109,10 @@ const weatherController = {
       const policies = await Policy.find({
         status: "active",
         paymentStatus: "paid",
-        razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+        $or: [
+          { razorpayPaymentId: { $exists: true, $nin: [null, ""] } },
+          { paymentMethod: "manual_upi", manualUtr: { $exists: true, $nin: [null, ""] } }
+        ],
         weekEndDate: { $gt: today }
       }).populate("userId", "city email");
 
@@ -128,21 +127,23 @@ const weatherController = {
         }
       }
 
-      const allCities = await User.distinct("city", { city: { $exists: true, $ne: "" } });
-      const cities = allCities
-        .filter(Boolean)
-        .map((name) => ({ 
-          name, 
-          isActive: citySet.has(name),
-          activePolicies: cityUserCount[name] || 0
+      const cities = CITIES
+        .map((city) => ({
+          name: city.name,
+          cityId: city.cityId,
+          state: city.state,
+          coordinates: city.coordinates,
+          geofenceRadiusKm: city.geofenceRadiusKm,
+          riskTier: city.riskTier,
+          weeklyPremiumInr: city.weeklyPremiumInr,
+          isActive: citySet.has(city.name),
+          activePolicies: cityUserCount[city.name] || 0
         }))
         .sort((a, b) => {
           // Sort active cities first, then alphabetically
           if (a.isActive !== b.isActive) return b.isActive - a.isActive;
           return a.name.localeCompare(b.name);
         });
-
-      console.log(`[WeatherController] getActivePolicyCities for user ${req.user._id || req.user.id}: ${cities.filter(c => c.isActive).length} cities with active policies`);
 
       return res.status(200).json({ 
         cities,

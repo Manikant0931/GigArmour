@@ -2,6 +2,13 @@ const axios = require("axios");
 
 const Policy = require("../models/Policy");
 const triggerEngine = require("./triggerEngine");
+const WeatherSnapshot = require("../models/WeatherSnapshot");
+const { getCityByName } = require("../config/cities");
+
+const useMockExternalApis = () =>
+  process.env.USE_MOCK_EXTERNAL_APIS === "true" ||
+  !process.env.TOMORROW_API_KEY ||
+  process.env.NODE_ENV === "test";
 
 const getWeatherSnapshot = async ({ lat, lon }) => {
   return {
@@ -13,23 +20,75 @@ const getWeatherSnapshot = async ({ lat, lon }) => {
 };
 
 const getCurrentWeatherByCity = async (city) => {
+  const canonical = getCityByName(city);
+  if (!canonical) throw new Error("Unsupported city");
+  const cached = await WeatherSnapshot.findOne({
+    cityId: canonical.cityId,
+    expiresAt: { $gt: new Date() }
+  }).sort({ createdAt: -1 }).lean();
+  if (cached) return {
+    rainIntensity: cached.rainIntensity,
+    temperature: cached.temperature,
+    visibility: cached.visibility,
+    particulateMatter25: cached.raw?.particulateMatter25 || 0,
+    aqiEPA: cached.raw?.aqiEPA,
+    finalAQI: cached.finalAQI,
+    dailyRainMm: cached.dailyRainMm || cached.raw?.precipitationAccumulation || 0,
+    cached: true
+  };
+  if (useMockExternalApis()) {
+    const hash = [...canonical.name].reduce((n, c) => (n + c.charCodeAt(0)) % 1000, 0);
+    const snapshot = {
+      rainIntensity: hash % 40,
+      temperature: 24 + (hash % 18),
+      visibility: 400 + (hash % 5000),
+      particulateMatter25: 20 + (hash % 80),
+      aqiEPA: 90 + (hash % 180),
+      dailyRainMm: hash % 80
+    };
+    snapshot.finalAQI = snapshot.aqiEPA;
+    await WeatherSnapshot.create({
+      cityId: canonical.cityId,
+      city: canonical.name,
+      provider: "mock",
+      ...snapshot,
+      raw: { particulateMatter25: snapshot.particulateMatter25, aqiEPA: snapshot.aqiEPA },
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000)
+    });
+    return { ...snapshot, cached: false };
+  }
   const response = await axios.get("https://api.tomorrow.io/v4/weather/realtime", {
     params: {
       location: `${city} India`,
-      fields: "rainIntensity,temperature,visibility,particulateMatter25,aqiEPA",
+      fields: "rainIntensity,temperature,visibility,particulateMatter25,aqiEPA,precipitationAccumulation",
       units: "metric",
       apikey: process.env.TOMORROW_API_KEY
     }
   });
 
   const values = response.data?.data?.values || {};
-  return {
+  const snapshot = {
     rainIntensity: values.rainIntensity || 0,
     temperature: values.temperature || 0,
     visibility: values.visibility || 0,
     particulateMatter25: values.particulateMatter25 || 0,
-    aqiEPA: values.aqiEPA
+    aqiEPA: values.aqiEPA,
+    finalAQI: values.aqiEPA || 0,
+    dailyRainMm: values.precipitationAccumulation || 0
   };
+  await WeatherSnapshot.create({
+    cityId: canonical.cityId,
+    city: canonical.name,
+    provider: "tomorrow",
+    rainIntensity: snapshot.rainIntensity,
+    temperature: snapshot.temperature,
+    visibility: snapshot.visibility,
+    finalAQI: snapshot.finalAQI,
+    dailyRainMm: snapshot.dailyRainMm,
+    raw: values,
+    expiresAt: new Date(Date.now() + 15 * 60 * 1000)
+  });
+  return snapshot;
 };
 
 const simulateWeatherEvent = async (city, condition, value) => {
@@ -46,25 +105,21 @@ const simulateWeatherEvent = async (city, condition, value) => {
     throw new Error("Unsupported condition");
   }
 
-  console.log(`[WeatherService] Simulating ${condition} in ${city} with value ${value}`);
-
   const policies = await Policy.find({
     status: "active",
     paymentStatus: "paid",
-    razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+    $or: [
+      { razorpayPaymentId: { $exists: true, $nin: [null, ""] } },
+      { paymentMethod: "manual_upi", manualUtr: { $exists: true, $nin: [null, ""] } }
+    ],
     weekEndDate: { $gt: today }
   }).populate("userId");
 
-  console.log(`[WeatherService] Found ${policies.length} active policies total`);
-
-  // FIX #1: Make city comparison case-insensitive and trim whitespace
   const targetPolicies = policies.filter((policy) => {
     const userCity = policy.userId?.city?.trim().toLowerCase();
     const targetCity = city.trim().toLowerCase();
     return policy.userId && userCity === targetCity;
   });
-
-  console.log(`[WeatherService] Found ${targetPolicies.length} active policies in city "${city}"`);
 
   const mockWeather = {
     heavy_rain: {
@@ -110,7 +165,6 @@ const simulateWeatherEvent = async (city, condition, value) => {
   let claimsCreated = 0;
   const claimedUsers = [];
 
-  // FIX #2: Add validation and detailed logging for each user
   if (targetPolicies.length === 0) {
     console.warn(`[WeatherService] ⚠️  WARNING: No active policies found in city "${city}". Check if:
       1. Users have purchased active policies
@@ -130,15 +184,12 @@ const simulateWeatherEvent = async (city, condition, value) => {
   }
 
   for (const policy of targetPolicies) {
-    console.log(`[WeatherService] Processing user ${policy.userId._id} in ${policy.userId.city}`);
-    console.log(`[WeatherService] Passing to triggerEngine: userId=${policy.userId._id}, weatherSnapshot=`, JSON.stringify(weatherSnapshot));
     try {
       const result = await triggerEngine.evaluateTriggers(
         policy.userId._id,
         weatherSnapshot,
         { triggerSource: "admin_simulator" }
       );
-      console.log(`[WeatherService] ✓ triggerEngine returned:`, JSON.stringify(result));
       claimsCreated += result.claims.length;
       pendingApproval += (result.pendingApproval || 0) + (result.mediumRisk || 0);
       underReview += result.underReview || 0;
@@ -151,13 +202,10 @@ const simulateWeatherEvent = async (city, condition, value) => {
           triggered: result.triggered
         });
       }
-      console.log(`[WeatherService] ✓ User processed: ${result.claims.length} claims created`);
     } catch (error) {
       console.error(`[WeatherService] ❌ Error for user ${policy.userId._id}: ${error.message}`);
     }
   }
-
-  console.log(`[WeatherService] ✓ Simulation complete: ${claimsCreated} total claims created`);
 
   return {
     city,

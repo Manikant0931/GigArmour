@@ -263,12 +263,12 @@ export const AuthProvider = ({ children }) => {
     };
   }, [refreshSessionToken, performLogout]);
 
-  // Zero-flicker boot: run POST /api/auth/refresh ONCE on mount (unless explicitly signed out)
+  // Restore an app session only after Clerk confirms the identity session.
   useEffect(() => {
-    if (bootedRef.current) return;
+    if (!clerkLoaded || bootedRef.current) return;
     bootedRef.current = true;
 
-    if (readSignedOutFlag()) {
+    if (readSignedOutFlag() || !clerkSignedIn) {
       setStatus("unauthenticated");
       return;
     }
@@ -291,7 +291,7 @@ export const AuthProvider = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [applyAuthenticatedPayload]);
+  }, [applyAuthenticatedPayload, clerkLoaded, clerkSignedIn]);
 
   // Exchange Clerk session ONLY when the user has not explicitly signed out
   // (or when they actively complete a new sign-in on /login or /register)

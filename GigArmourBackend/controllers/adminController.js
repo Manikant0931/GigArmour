@@ -120,16 +120,21 @@ const adminController = {
         Policy.countDocuments({
           status: "active",
           paymentStatus: "paid",
-          razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+          $or: [
+            { razorpayPaymentId: { $exists: true, $nin: [null, ""] } },
+            { paymentMethod: "manual_upi", manualUtr: { $exists: true, $nin: [null, ""] } }
+          ],
           weekEndDate: { $gt: now }
         }),
         Policy.countDocuments({}),
-        Policy.countDocuments({ razorpayPaymentId: { $ne: null, $exists: true } }),
+        Policy.countDocuments({ paymentStatus: "paid" }),
         Policy.aggregate([
           {
             $group: {
               _id: null,
-              totalPremiumRevenue: { $sum: "$premium" },
+              totalPremiumRevenue: {
+                $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$premium", 0] }
+              },
               avgPremium: { $avg: "$premium" }
             }
           }
@@ -137,7 +142,10 @@ const adminController = {
         Policy.distinct("userId", {
           status: "active",
           paymentStatus: "paid",
-          razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+          $or: [
+            { razorpayPaymentId: { $exists: true, $nin: [null, ""] } },
+            { paymentMethod: "manual_upi", manualUtr: { $exists: true, $nin: [null, ""] } }
+          ],
           weekEndDate: { $gt: now }
         }),
         Claim.aggregate([
@@ -227,7 +235,17 @@ const adminController = {
                         $and: [
                           { $eq: ["$$p.status", "active"] },
                           { $eq: ["$$p.paymentStatus", "paid"] },
-                          { $gt: [{ $strLenCP: { $ifNull: ["$$p.razorpayPaymentId", ""] } }, 0] },
+                          {
+                            $or: [
+                              { $gt: [{ $strLenCP: { $ifNull: ["$$p.razorpayPaymentId", ""] } }, 0] },
+                              {
+                                $and: [
+                                  { $eq: ["$$p.paymentMethod", "manual_upi"] },
+                                  { $gt: [{ $strLenCP: { $ifNull: ["$$p.manualUtr", ""] } }, 0] }
+                                ]
+                              }
+                            ]
+                          },
                           { $gt: ["$$p.weekEndDate", now] }
                         ]
                       }
@@ -240,7 +258,18 @@ const adminController = {
                   $reduce: {
                     input: "$policies",
                     initialValue: 0,
-                    in: { $add: ["$$value", { $ifNull: ["$$this.premium", 0] }] }
+                    in: {
+                      $add: [
+                        "$$value",
+                        {
+                          $cond: [
+                            { $eq: ["$$this.paymentStatus", "paid"] },
+                            { $ifNull: ["$$this.premium", 0] },
+                            0
+                          ]
+                        }
+                      ]
+                    }
                   }
                 }
               },
@@ -258,13 +287,23 @@ const adminController = {
               activeCount: {
                 $sum: {
                   $cond: [
-                    { $and: [{ $eq: ["$status", "active"] }, { $gt: ["$weekEndDate", now] }] },
+                    {
+                      $and: [
+                        { $eq: ["$status", "active"] },
+                        { $eq: ["$paymentStatus", "paid"] },
+                        { $gt: ["$weekEndDate", now] }
+                      ]
+                    },
                     1,
                     0
                   ]
                 }
               },
-              revenue: { $sum: "$premium" }
+              revenue: {
+                $sum: {
+                  $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$premium", 0]
+                }
+              }
             }
           },
           { $sort: { revenue: -1 } }
@@ -292,7 +331,11 @@ const adminController = {
           {
             $group: {
               _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
-              revenue: { $sum: "$premium" },
+              revenue: {
+                $sum: {
+                  $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$premium", 0]
+                }
+              },
               count: { $sum: 1 }
             }
           }
@@ -341,9 +384,16 @@ const adminController = {
       claimsByStatusAgg.forEach((s) => {
         statusMap[s._id] = s;
       });
-      const pendingApprovalCount = statusMap.pending_approval?.count || 0;
-      const pendingApprovalAmount = Math.round(statusMap.pending_approval?.amount || 0);
-      const underReviewCount = statusMap.under_review?.count || 0;
+      const pendingApprovalCount =
+        (statusMap.pending_approval?.count || 0) + (statusMap.provisional?.count || 0);
+      const pendingApprovalAmount = Math.round(
+        (statusMap.pending_approval?.amount || 0) +
+        (statusMap.provisional?.amount || 0) +
+        (statusMap.held?.amount || 0) +
+        (statusMap.under_review?.amount || 0)
+      );
+      const underReviewCount =
+        (statusMap.under_review?.count || 0) + (statusMap.held?.count || 0);
       const approvedCount = statusMap.approved?.count || 0;
       const rejectedCount = statusMap.rejected?.count || 0;
       const paidCount = statusMap.paid?.count || 0;
@@ -880,13 +930,20 @@ const adminController = {
         andClauses.push({
           status: "active",
           paymentStatus: "paid",
-          razorpayPaymentId: { $exists: true, $nin: [null, ""] },
+          $or: [
+            { razorpayPaymentId: { $exists: true, $nin: [null, ""] } },
+            { paymentMethod: "manual_upi", manualUtr: { $exists: true, $nin: [null, ""] } }
+          ],
           weekEndDate: { $gt: now }
         });
+      } else if (status === "pending_verification") {
+        andClauses.push({ status: "pending_verification", paymentMethod: "manual_upi" });
       } else if (status === "expired") {
         andClauses.push({ $or: [{ status: "expired" }, { weekEndDate: { $lte: now } }] });
       } else if (status === "cancelled") {
         andClauses.push({ status: "cancelled" });
+      } else if (status === "rejected") {
+        andClauses.push({ status: "rejected" });
       }
 
       if (search) {
@@ -900,6 +957,7 @@ const adminController = {
           $or: [
             { razorpayOrderId: rx },
             { razorpayPaymentId: rx },
+            { manualUtr: rx },
             ...(matchedUsers.length > 0 ? [{ userId: { $in: matchedUsers.map((u) => u._id) } }] : [])
           ]
         });
@@ -908,7 +966,7 @@ const adminController = {
 
       const [policies, total, summaryAgg] = await Promise.all([
         Policy.find(filter)
-          .populate("userId", "name email phone city platform role")
+          .populate("userId", "name email phone city platform role upiId")
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
@@ -918,7 +976,9 @@ const adminController = {
           {
             $group: {
               _id: null,
-              totalRevenue: { $sum: "$premium" },
+              totalRevenue: {
+                $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$premium", 0] }
+              },
               totalPolicies: { $sum: 1 },
               activePolicies: {
                 $sum: {
@@ -927,7 +987,17 @@ const adminController = {
                       $and: [
                         { $eq: ["$status", "active"] },
                         { $eq: ["$paymentStatus", "paid"] },
-                        { $gt: [{ $strLenCP: { $ifNull: ["$razorpayPaymentId", ""] } }, 0] },
+                        {
+                          $or: [
+                            { $gt: [{ $strLenCP: { $ifNull: ["$razorpayPaymentId", ""] } }, 0] },
+                            {
+                              $and: [
+                                { $eq: ["$paymentMethod", "manual_upi"] },
+                                { $gt: [{ $strLenCP: { $ifNull: ["$manualUtr", ""] } }, 0] }
+                              ]
+                            }
+                          ]
+                        },
                         { $gt: ["$weekEndDate", now] }
                       ]
                     },
@@ -936,9 +1006,9 @@ const adminController = {
                   ]
                 }
               },
-              razorpayVerified: {
+              verifiedPayments: {
                 $sum: {
-                  $cond: [{ $gt: [{ $strLenCP: { $ifNull: ["$razorpayPaymentId", ""] } }, 0] }, 1, 0]
+                  $cond: [{ $eq: ["$paymentStatus", "paid"] }, 1, 0]
                 }
               }
             }
@@ -952,14 +1022,14 @@ const adminController = {
           isCurrentlyActive:
             p.status === "active" &&
             p.paymentStatus === "paid" &&
-            Boolean(p.razorpayPaymentId) &&
+            Boolean(p.razorpayPaymentId || (p.paymentMethod === "manual_upi" && p.manualUtr)) &&
             p.weekEndDate > now
         })),
         summary: summaryAgg[0] || {
           totalRevenue: 0,
           totalPolicies: 0,
           activePolicies: 0,
-          razorpayVerified: 0
+          verifiedPayments: 0
         },
         pagination: {
           page,

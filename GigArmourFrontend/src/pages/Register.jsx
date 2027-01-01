@@ -6,8 +6,10 @@ import { CheckCircle2 } from "lucide-react";
 import api from "../api/axios";
 import BrandLogo from "../components/BrandLogo";
 import ThemeToggle from "../components/ThemeToggle";
+import { useTheme } from "../context/ThemeContext";
 
 const Register = () => {
+  const { isDark } = useTheme();
   const [platforms, setPlatforms] = useState([]);
 
   useEffect(() => {
@@ -66,6 +68,28 @@ const Register = () => {
             path="/register"
             signInUrl="/login"
             fallbackRedirectUrl="/onboarding"
+            appearance={{
+              variables: {
+                colorPrimary: "#ea580c",
+                colorText: isDark ? "#FAFAFA" : "#18181b",
+                colorTextSecondary: isDark ? "#A1A1AA" : "#71717a",
+                colorBackground: isDark ? "#111114" : "#ffffff",
+                colorInputBackground: isDark ? "#09090b" : "#ffffff",
+                colorInputText: isDark ? "#FAFAFA" : "#18181b",
+                borderRadius: "16px",
+                fontFamily: "Inter, system-ui, sans-serif"
+              },
+              elements: {
+                cardBox: "shadow-none",
+                card: isDark
+                  ? "border border-white/10 rounded-2xl bg-[#111114] shadow-[0_24px_70px_-38px_rgba(0,0,0,0.9)]"
+                  : "border border-zinc-200 rounded-2xl shadow-[0_16px_40px_-24px_rgba(24,24,27,0.35)]",
+                headerTitle: "font-bold",
+                formButtonPrimary: isDark ? "bg-indigo-500 hover:bg-indigo-400 text-white" : "bg-[#ea580c] hover:bg-[#c2410c]",
+                footerActionLink: isDark ? "text-indigo-300" : "text-[#c2410c]",
+                socialButtonsBlockButton: isDark ? "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]" : "border-zinc-300"
+              }
+            }}
           />
         </div>
       </div>

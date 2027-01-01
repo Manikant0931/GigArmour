@@ -58,6 +58,7 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
   const [utr, setUtr] = useState("");
   const [payoutNote, setPayoutNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [slaNow, setSlaNow] = useState(Date.now());
 
   useEffect(() => {
     let active = true;
@@ -68,7 +69,13 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
         const data = res.data?.claim || res.data;
         if (!active) return;
         setClaim(data);
-        const targetAmt = data?.fundApproval?.approvedAmount || data?.claimAmount || "";
+        const totalAmount = Number(data?.claimAmount || 0);
+        const paidAmount = Number(data?.payoutBreakdown?.paidAmount || 0);
+        const moderate = data?.fraudRiskScore >= 31 && data?.fraudRiskScore <= 60;
+        const targetAmt =
+          moderate && paidAmount === 0
+            ? data?.payoutBreakdown?.instantAmount || Math.round(totalAmount * 0.7)
+            : Math.max(0, totalAmount - paidAmount);
         setApprovedAmount(String(data?.claimAmount || ""));
         setPaidAmount(String(targetAmt));
 
@@ -93,10 +100,14 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
     };
   }, [claimId]);
 
-  const canAdjudicate =
-    claim && ["pending_approval", "under_review"].includes(claim.status);
+  useEffect(() => {
+    if (!claim?.reviewDueAt || claim.status !== "held") return undefined;
+    const intervalId = window.setInterval(() => setSlaNow(Date.now()), 60000);
+    return () => window.clearInterval(intervalId);
+  }, [claim?.reviewDueAt, claim?.status]);
 
-  const canMarkPaid = claim && claim.status === "approved";
+  const canAdjudicate =
+    claim && ["pending_approval", "under_review", "held", "provisional"].includes(claim.status);
 
   const handleDecision = async (decision) => {
     if (!adminNote.trim()) {
@@ -123,7 +134,14 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
             ...updated,
             userId: prev?.userId
           }));
-          setPaidAmount(String(updated.fundApproval?.approvedAmount || approvedAmount));
+          const moderate = updated.fraudRiskScore >= 31 && updated.fraudRiskScore <= 60;
+          setPaidAmount(
+            String(
+              moderate
+                ? updated.payoutBreakdown?.instantAmount || Math.round(updated.claimAmount * 0.7)
+                : updated.fundApproval?.approvedAmount || approvedAmount
+            )
+          );
         }
         onActionComplete?.();
       } else {
@@ -179,7 +197,30 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
     Number(claim?.fundApproval?.approvedAmount || claim?.claimAmount || 0),
     Number(claim?.claimAmount || 0)
   );
+  const priorPaidAmount = Number(claim?.payoutBreakdown?.paidAmount || 0);
+  const moderateRisk = claim?.fraudRiskScore >= 31 && claim?.fraudRiskScore <= 60;
+  const releaseAt = claim?.payoutBreakdown?.pendingReleaseAt;
+  const pendingReleased = !moderateRisk || !releaseAt || new Date(releaseAt).getTime() <= Date.now();
+  const instantAmount = Number(
+    claim?.payoutBreakdown?.instantAmount || Math.round(Number(claim?.claimAmount || 0) * 0.7)
+  );
+  const payoutLimit = pendingReleased
+    ? Math.max(0, approvedCap - priorPaidAmount)
+    : Math.max(0, Math.min(approvedCap - priorPaidAmount, instantAmount - priorPaidAmount));
   const latestPayout = claim?.payouts?.[0] || null;
+  const reviewTimeLeft = claim?.reviewDueAt
+    ? new Date(claim.reviewDueAt).getTime() - slaNow
+    : null;
+  const reviewSlaLabel =
+    reviewTimeLeft == null
+      ? ""
+      : reviewTimeLeft <= 0
+        ? "SLA overdue"
+        : `${Math.floor(reviewTimeLeft / 3600000)}h ${Math.floor((reviewTimeLeft % 3600000) / 60000)}m left`;
+  const canMarkPaid =
+    claim?.status === "approved" &&
+    priorPaidAmount < approvedCap &&
+    payoutLimit > 0;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
@@ -195,7 +236,7 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
               CLAIM #{claimId?.slice(-8)}
             </p>
             <h2 className="text-lg font-bold text-zinc-950 dark:text-white">
-              Claim Review &amp; Manual Payout
+              Claim review
             </h2>
           </div>
           <button
@@ -228,6 +269,12 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                     {formatLabel(claim.triggerType)}
                   </p>
                 </div>
+                {["held", "under_review"].includes(claim.status) && claim.reviewDueAt && (
+                  <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
+                    <span className="font-semibold">{reviewSlaLabel}</span>
+                    <span className="ml-2">Due {formatDateTime(claim.reviewDueAt)}</span>
+                  </div>
+                )}
                 <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-[#0b0c0e]">
                   <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                     Claim Amount
@@ -387,12 +434,61 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                   </p>
                 )}
 
+                <div className="mt-4 grid gap-4 sm:grid-cols-[150px_1fr]">
+                  <div className="flex min-h-36 flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#09090b]">
+                    <svg viewBox="0 0 120 120" className="h-24 w-24 -rotate-90" aria-label={`Fraud score ${claim.fraudRiskScore || 0} out of 100`}>
+                      <circle cx="60" cy="60" r="48" fill="none" stroke="#27272a" strokeWidth="9" />
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r="48"
+                        fill="none"
+                        stroke={(claim.fraudRiskScore || 0)>=61?"#EF4444":(claim.fraudRiskScore||0)>=31?"#F59E0B":"#10B981"}
+                        strokeWidth="9"
+                        strokeLinecap="round"
+                        strokeDasharray={`${Math.min(301.6,301.6*(claim.fraudRiskScore||0)/100)} 301.6`}
+                      />
+                    </svg>
+                    <p className="-mt-16 mb-8 font-mono text-2xl font-bold text-white">{claim.fraudRiskScore || 0}</p>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-[#09090b] p-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Fraud ring graph</p>
+                    <svg viewBox="0 0 320 150" className="mt-1 h-36 w-full" role="img" aria-label="Shared identity fraud ring graph">
+                      <line x1="160" y1="75" x2="58" y2="38" stroke="#52525b" strokeWidth="2" />
+                      <line x1="160" y1="75" x2="262" y2="38" stroke="#52525b" strokeWidth="2" />
+                      <line x1="160" y1="75" x2="78" y2="118" stroke="#52525b" strokeWidth="2" />
+                      <line x1="160" y1="75" x2="242" y2="118" stroke="#52525b" strokeWidth="2" />
+                      <circle cx="160" cy="75" r="24" fill="#18181b" stroke="#6366F1" strokeWidth="3" />
+                      <circle cx="58" cy="38" r="12" fill="#18181b" stroke="#EF4444" strokeWidth="2" />
+                      <circle cx="262" cy="38" r="12" fill="#18181b" stroke="#EF4444" strokeWidth="2" />
+                      <circle cx="78" cy="118" r="12" fill="#18181b" stroke="#F59E0B" strokeWidth="2" />
+                      <circle cx="242" cy="118" r="12" fill="#18181b" stroke="#F59E0B" strokeWidth="2" />
+                      <text x="160" y="79" fill="#FAFAFA" fontSize="10" textAnchor="middle" fontFamily="JetBrains Mono">CLAIM</text>
+                    </svg>
+                  </div>
+                </div>
+
+                {(claim.riskBreakdown || []).length > 0 && (
+                  <div className="mt-4 space-y-2">
+                    {claim.riskBreakdown.map((rule,index)=>(
+                      <div key={`${rule.ruleName}-${index}`} className="rounded-xl border border-white/8 bg-white/[0.025] px-3 py-2.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-mono text-[11px] font-semibold text-zinc-200">{rule.ruleName}</span>
+                          <span className="font-mono text-xs font-bold text-rose-400">+{rule.weight}</span>
+                        </div>
+                        <p className="mt-1 text-xs leading-5 text-zinc-500">{rule.explanation}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {layerScores && (
-                  <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+                  <div className="mt-4 grid gap-2.5 sm:grid-cols-4">
                     {[
                       { label: "GPS Integrity", value: layerScores.gps || 0, max: 35 },
                       { label: "Behavioral", value: layerScores.behavioral || 0, max: 35 },
-                      { label: "Network Velocity", value: layerScores.network || 0, max: 30 }
+                      { label: "Network Velocity", value: layerScores.network || 0, max: 30 },
+                      { label: "Cross-check", value: layerScores.crossCheck || 0, max: 30 }
                     ].map((layer) => (
                       <div
                         key={layer.label}
@@ -496,6 +592,23 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                       </strong>
                     </p>
                   )}
+                  {claim.payoutBreakdown?.paidAmount > 0 &&
+                    claim.payoutBreakdown.paidAmount < claim.claimAmount && (
+                      <p>
+                        Paid so far:{" "}
+                        <strong className="tabular-nums text-zinc-950 dark:text-white">
+                          ₹{claim.payoutBreakdown.paidAmount} / ₹{claim.claimAmount}
+                        </strong>
+                      </p>
+                    )}
+                    {claim.status === "approved" &&
+                        moderateRisk &&
+                        priorPaidAmount > 0 &&
+                        !pendingReleased && (
+                          <p className="text-xs text-amber-700 dark:text-amber-300">
+                            Remaining 30% unlocks {formatDateTime(releaseAt)}.
+                          </p>
+                        )}
                   {claim.fundApproval?.reviewedByName && (
                     <p>
                       Reviewed by:{" "}
@@ -531,21 +644,21 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                   <div className="flex items-center gap-2">
                     <Banknote className="h-4 w-4 text-[#c2410c] dark:text-[#fb923c]" />
                     <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
-                      Record Manual Payment &amp; Mark Paid
+                      Record Manual Payout
                     </h3>
                   </div>
                   <p className="text-xs text-zinc-700 dark:text-zinc-300">
-                    No automatic transfer runs. Send the money from your UPI/bank app to the rider details above, then record the UTR below to mark this claim as Paid.
+                    Transfer the amount shown to the rider, then record its UTR. Moderate-risk claims release the remaining 30% after 24 hours.
                   </p>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                        Amount Paid (₹1 – ₹{approvedCap})
+                        Amount Paid (₹1 – ₹{payoutLimit})
                       </label>
                       <input
                         type="number"
                         min={1}
-                        max={approvedCap}
+                        max={payoutLimit}
                         value={paidAmount}
                         onChange={(e) => setPaidAmount(e.target.value)}
                         className="input-premium tabular-nums py-2"
@@ -598,7 +711,7 @@ const ClaimDetailDrawer = ({ claimId, onClose, onActionComplete }) => {
                     className="btn-emerald w-full py-2.5 text-xs"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    {submitting ? "Recording payment..." : "Confirm Manual Payment & Mark Paid"}
+                    {submitting ? "Recording payout..." : "Record Manual Payout"}
                   </button>
                 </form>
               )}

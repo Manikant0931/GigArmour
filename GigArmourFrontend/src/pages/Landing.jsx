@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { motion as Motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -18,10 +19,12 @@ import {
 
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import BrandLogo from "../components/BrandLogo";
 import Navbar from "../components/Navbar";
 import PremiumDisplay from "../components/PremiumDisplay";
 import RiskBadge from "../components/RiskBadge";
+import { CITIES } from "../config/cities";
 
 const triggerIcons = {
   heavy_rain: { icon: CloudRain, accent: "bg-zinc-100 text-zinc-800 ring-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:ring-zinc-700" },
@@ -49,8 +52,167 @@ const planCardStyles = {
 
 const operatorSymbol = (operator) => (operator === "lt" ? "<" : ">");
 
+const LiveCityTicker = () => (
+  <div className="mt-10 overflow-hidden rounded-xl border border-zinc-200 bg-white py-2.5 text-xs text-zinc-600 shadow-sm dark:border-white/10 dark:bg-[#111114] dark:text-zinc-300 dark:shadow-none">
+    <Motion.div
+      className="flex min-w-max items-center gap-8 px-4"
+      animate={{ x: [0, -780] }}
+      transition={{ duration: 32, repeat: Infinity, ease: "linear" }}
+    >
+      {[...CITIES, ...CITIES].map((city, index) => (
+        <span key={`${city.name}-${index}`} className="inline-flex items-center gap-2 whitespace-nowrap">
+          <span className={`h-1.5 w-1.5 rounded-full ${city.riskTier === "high" ? "bg-rose-500" : city.riskTier === "medium" ? "bg-amber-500" : "bg-emerald-500"}`} />
+          <strong className="font-mono font-semibold text-zinc-950 dark:text-white">{city.name}</strong>
+          <span className="text-zinc-500">{city.riskTier} risk</span>
+          <span className="text-zinc-300 dark:text-zinc-600">|</span>
+          <span className="font-mono text-zinc-600 dark:text-zinc-400">₹{city.weeklyPremiumInr}/wk</span>
+        </span>
+      ))}
+    </Motion.div>
+  </div>
+);
+
+const PayoutCalculator = ({ triggers }) => {
+  const [cityName, setCityName] = useState("Mumbai");
+  const [rain, setRain] = useState(62);
+  const [heat, setHeat] = useState(38);
+  const [aqi, setAqi] = useState(220);
+  const city = CITIES.find((item) => item.name === cityName) || CITIES[0];
+  const rainThreshold = triggers?.heavy_rain?.threshold || 100;
+  const heatThreshold = triggers?.extreme_heat?.threshold || 45;
+  const aqiThreshold = triggers?.aqi_spike?.threshold || 400;
+  const rainPayout = rain > rainThreshold ? (triggers?.heavy_rain?.payout || 500) : 0;
+  const heatPayout = heat > heatThreshold ? (triggers?.extreme_heat?.payout || 400) : 0;
+  const aqiPayout = aqi > aqiThreshold ? (triggers?.aqi_spike?.payout || 500) : 0;
+  const triggered = [
+    rainPayout > 0 && "Rain",
+    heatPayout > 0 && "Heat",
+    aqiPayout > 0 && "AQI"
+  ].filter(Boolean);
+  const payout = Math.max(rainPayout, heatPayout, aqiPayout);
+  const triggerSummary =
+    triggered.length === 0
+      ? "No threshold breached"
+      : triggered.length === 1
+        ? `${city.name}: ${triggered[0]} threshold breached`
+        : `${city.name}: ${triggered.join(" & ")} breached · highest payout applies`;
+
+  return (
+    <section className="card-premium dark:precision-card dark:dark-panel-noise mt-20 rounded-[28px] p-6 sm:p-8">
+      <div className="grid gap-8 lg:grid-cols-[0.75fr_1.25fr]">
+        <div className="flex flex-col justify-between gap-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-indigo-400">Live payout calculator</p>
+            <h2 className="mt-2 text-3xl font-bold text-zinc-950 dark:text-white">Payout preview</h2>
+            <label htmlFor="calc-city" className="mt-6 block text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              City
+            </label>
+            <select
+              id="calc-city"
+              value={cityName}
+              onChange={(event) => setCityName(event.target.value)}
+              className="mt-2 w-full rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm leading-snug text-zinc-900 outline-none ring-[#ea580c] focus:ring-2 dark:border-white/10 dark:bg-[#18181b] dark:text-white dark:ring-indigo-500"
+            >
+              {CITIES.map((item) => (
+                <option key={item.name} value={item.name}>{item.name} · {item.riskTier} · ₹{item.weeklyPremiumInr}/week</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-white/10 dark:bg-[#09090b]/80">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Weekly tier ({city.riskTier} risk)</p>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{city.name} Silver baseline</p>
+            </div>
+            <p className="font-mono text-xl font-bold text-zinc-950 dark:text-white">₹{city.weeklyPremiumInr}</p>
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[
+            { label:"Rain", value:rain, max:180, unit:"mm", threshold:rainThreshold, breached:rainPayout > 0, set:setRain },
+            { label:"Heat", value:heat, max:55, unit:"°C", threshold:heatThreshold, breached:heatPayout > 0, set:setHeat },
+            { label:"AQI", value:aqi, max:500, unit:"AQI", threshold:aqiThreshold, breached:aqiPayout > 0, set:setAqi }
+          ].map((slider) => (
+            <div
+              key={slider.label}
+              className={`rounded-2xl border p-4 transition-colors ${
+                slider.breached
+                  ? "border-emerald-500/40 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-500/[0.06]"
+                  : "border-zinc-200 bg-zinc-50/80 dark:border-white/8 dark:bg-[#18181b]/90"
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
+                <span className="font-medium">{slider.label}</span>
+                <span className="font-mono font-bold text-zinc-950 dark:text-white">{slider.value} {slider.unit}</span>
+              </div>
+              <input
+                aria-label={`${slider.label} intensity`}
+                type="range"
+                min="0"
+                max={slider.max}
+                value={slider.value}
+                onChange={(event) => slider.set(Number(event.target.value))}
+                className="mt-5 w-full accent-[#ea580c] dark:accent-indigo-500"
+              />
+              <div className="mt-4 flex items-center justify-between text-[11px]">
+                <span className="text-zinc-500">Threshold &gt; {slider.threshold} {slider.unit}</span>
+                <span className={`font-semibold ${slider.breached ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-400"}`}>
+                  {slider.breached ? "Triggered" : "Normal"}
+                </span>
+              </div>
+            </div>
+          ))}
+          <div className="sm:col-span-3 flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-50 p-5 dark:border-emerald-500/25 dark:bg-emerald-950/40 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Estimated payout preview</p>
+              <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{triggerSummary}</p>
+            </div>
+            <p className="font-mono text-4xl font-bold text-emerald-600 dark:text-emerald-400">₹{payout}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+const FraudDefenseCards = () => {
+  const layers = [
+    ["01","GPS Integrity","Impossible travel, geofence drift, and mock-location checks.","35 pts"],
+    ["02","Behavior","Shift timing, account age, claim cadence, and device reuse.","35 pts"],
+    ["03","Network Graph","Shared IP, UPI, devices, and synchronized claim spikes.","30 pts"],
+    ["04","Cross-Check","Weather, traffic, and delivery activity corroboration.","Live"]
+  ];
+  return (
+    <section className="mt-20">
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-indigo-400">Explainable risk engine</p>
+      <h2 className="mt-2 text-3xl font-bold text-zinc-950 dark:text-white">Fraud defenses</h2>
+      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {layers.map(([number,title,description,weight], index) => (
+          <Motion.article
+            key={title}
+            initial={{ opacity:0, y:10 }}
+            whileInView={{ opacity:1, y:0 }}
+            viewport={{ once:true, amount:0.15 }}
+            transition={{ duration:0.25, delay:index*0.03 }}
+            className="card-premium flex min-h-44 flex-col justify-between p-5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs text-zinc-500">{number}</span>
+              <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#c2410c] dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">{weight}</span>
+            </div>
+            <div className="mt-6">
+              <h3 className="text-lg font-bold text-zinc-950 dark:text-white">{title}</h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{description}</p>
+            </div>
+          </Motion.article>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 const Landing = () => {
   const { isSignedIn, isAdmin } = useAuth();
+  const { isDark } = useTheme();
   const [meta, setMeta] = useState(null);
   const [previewEstimate, setPreviewEstimate] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -88,42 +250,50 @@ const Landing = () => {
   const platforms = meta?.platforms || [];
   const triggerEntries = Object.entries(meta?.triggers || {});
   const citiesCount = meta?.cities?.length || 0;
+  const defaultCity = meta?.cities?.find((city) => city.name === meta?.defaultCity);
+  const getPlanPrice = (plan) =>
+    defaultCity
+      ? Math.round(defaultCity.weeklyPremiumInr * (plan?.premiumMultiplier ?? 1))
+      : plan?.weeklyPrice;
 
   return (
-    <div className="min-h-screen text-zinc-900 dark:text-zinc-100">
+    <div className={`${isDark ? "precision-shell" : ""} min-h-screen text-zinc-900 dark:text-zinc-100`}>
       <Navbar />
 
       <main className="mx-auto w-full max-w-7xl px-5 pb-20 pt-10 sm:px-6 lg:pt-16">
         {/* Hero */}
-        <section className="grid items-center gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-14">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-              Live Tomorrow.io triggers · Manual admin payouts
+        <section className="hero-shell grid items-center gap-10 px-1 py-2 lg:grid-cols-[1.15fr_0.85fr] lg:gap-14 lg:px-2 lg:py-8">
+          <div className="relative z-10">
+            <div className="inline-flex items-center gap-2 rounded-full border border-zinc-300/90 bg-white/90 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e] shadow-[0_0_0_4px_rgba(34,197,94,0.12)]" />
+              Live coverage
+              <span className="text-zinc-300 dark:text-zinc-700">·</span>
+              <span className="text-zinc-500 dark:text-zinc-400">Verified payouts</span>
             </div>
 
-            <h1 className="mt-5 text-4xl font-bold leading-[1.1] tracking-tight text-zinc-950 dark:text-white sm:text-5xl">
-              Income protection for every rain, heat, and smog shift.
+            <h1 className="mt-6 max-w-3xl text-4xl font-bold leading-[1.05] tracking-[-0.045em] text-zinc-950 dark:text-white sm:text-5xl lg:text-[64px]">
+              <span className="dark-accent-text">Weather-proof</span> income.
             </h1>
 
-            <p className="mt-4 max-w-lg text-base leading-relaxed text-zinc-600 dark:text-zinc-300">
-              Automatic weather-triggered income cover for delivery workers. Zero paperwork.
+            <p className="mt-5 max-w-xl text-base leading-7 text-zinc-600 dark:text-zinc-300 sm:text-lg">
+              Weekly weather cover for delivery riders.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
               {isSignedIn ? (
                 isAdmin ? (
                   <Link to="/admin" className="btn-primary px-6 py-3 text-sm">
-                    Open Admin Console
+                    Open console
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 ) : (
                   <>
                     <Link to="/dashboard" className="btn-primary px-6 py-3 text-sm">
-                      Go to dashboard
+                      Dashboard
                       <ArrowRight className="h-4 w-4" />
                     </Link>
                     <Link to="/policy" className="btn-secondary px-5 py-3 text-sm">
-                      View &amp; buy plans
+                      Plans
                     </Link>
                   </>
                 )
@@ -141,7 +311,7 @@ const Landing = () => {
                   {loading ? "—" : triggerEntries.length}
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  Live weather triggers
+                  Triggers
                 </p>
               </div>
               <div>
@@ -149,7 +319,7 @@ const Landing = () => {
                   {loading ? "—" : citiesCount}
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  Monitored cities
+                  Cities
                 </p>
               </div>
               <div>
@@ -157,7 +327,7 @@ const Landing = () => {
                   {loading ? "—" : plans.length}
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  Weekly plan tiers
+                  Plans
                 </p>
               </div>
             </div>
@@ -172,7 +342,7 @@ const Landing = () => {
                     <ShieldCheck className="h-4 w-4" />
                   </span>
                   <div>
-                    <p className="text-xs font-semibold text-white">Live Quote Preview</p>
+                    <p className="text-xs font-semibold text-white">Live quote</p>
                     <p className="text-[11px] text-zinc-300">
                       {previewEstimate?.city || meta?.defaultCity || "Loading..."} ·{" "}
                       {previewEstimate?.plan
@@ -182,7 +352,7 @@ const Landing = () => {
                   </div>
                 </div>
                 <span className="rounded-md border border-orange-200 bg-[#ea580c]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#fb923c]">
-                  Live API
+                  Live
                 </span>
               </div>
 
@@ -209,13 +379,13 @@ const Landing = () => {
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                     Platforms
                   </p>
-                  <p className="mt-1 truncate text-xs font-medium text-white">
+                  <p className="mt-1 text-xs leading-snug font-medium text-white">
                     {platforms.length > 0 ? platforms.join(", ") : "Loading..."}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Pricing Model
+                    Pricing
                   </p>
                   <p className="mt-1 text-xs font-medium text-white">
                     Dynamic weekly risk
@@ -226,23 +396,25 @@ const Landing = () => {
           </div>
         </section>
 
+        <LiveCityTicker />
+
         {/* Trust strip */}
         <section className="mt-16 grid gap-4 sm:grid-cols-3">
           {[
             {
               icon: Zap,
-              title: "Auto-Detection",
-              desc: "Live weather thresholds trigger claims automatically."
+              title: "Auto triggers",
+              desc: "Verified weather, automatic claims."
             },
             {
               icon: Lock,
-              title: "4-Layer Fraud Shield",
-              desc: "Risk scoring and admin approval protect every payout."
+              title: "Fraud checks",
+              desc: "Four layers protect payouts."
             },
             {
               icon: Wallet,
-              title: "Weekly Pricing",
-              desc: "Clear, risk-adjusted quotes with fixed payout tables."
+              title: "Weekly cover",
+              desc: "Clear prices, fixed payouts."
             }
           ].map(({ icon: Icon, title, desc }) => (
             <div key={title} className="card-premium flex items-start gap-4 p-5">
@@ -263,10 +435,10 @@ const Landing = () => {
         <section className="mt-20">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c2410c] dark:text-[#fb923c]">
-              How It Works
+              How it works
             </p>
             <h2 className="font-display mt-2 text-3xl font-bold text-zinc-950 dark:text-white sm:text-4xl">
-              From sign-up to payout in three simple steps
+              Three steps
             </h2>
           </div>
 
@@ -275,17 +447,17 @@ const Landing = () => {
               {
                 step: "01",
                 title: "Pick a plan",
-                desc: "Choose a weekly tier based on your city and shift."
+                desc: "Choose your city and plan."
               },
               {
                 step: "02",
                 title: "Live monitoring",
-                desc: "We track rain, heat, visibility, and AQI in your zone."
+                desc: "Local weather is monitored."
               },
               {
                 step: "03",
                 title: "Get paid",
-                desc: "Verified claims are paid manually by admin to your UPI or bank."
+                desc: "Approved claims are paid to UPI or bank."
               }
             ].map((item) => (
               <div
@@ -306,6 +478,8 @@ const Landing = () => {
           </div>
         </section>
 
+        <PayoutCalculator triggers={meta?.triggers} />
+
         {/* Live Triggers Grid */}
         <section className="mt-20">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -314,14 +488,14 @@ const Landing = () => {
                 Parametric Coverage
               </p>
               <h2 className="font-display mt-2 text-3xl font-bold text-zinc-950 dark:text-white sm:text-4xl">
-                Live disruption triggers
+                Live triggers
               </h2>
             </div>
             <Link
-              to="/register"
-              className="text-sm font-semibold text-[#c2410c] hover:text-[#c2410c] dark:text-[#fb923c]"
+              to={isSignedIn ? (isAdmin ? "/admin" : "/policy") : "/register"}
+              className="text-sm font-semibold text-[#c2410c] hover:text-[#9a3412] dark:text-[#fb923c] dark:hover:text-[#fdba74]"
             >
-              Explore plan multipliers →
+              {isSignedIn ? (isAdmin ? "Open console →" : "View plans →") : "Explore plans →"}
             </Link>
           </div>
 
@@ -361,6 +535,8 @@ const Landing = () => {
           </div>
         </section>
 
+        <FraudDefenseCards />
+
         {/* Live Plans Preview */}
         <section className="mt-20">
           <div className="max-w-2xl">
@@ -368,7 +544,7 @@ const Landing = () => {
               Weekly Plans
             </p>
             <h2 className="font-display mt-2 text-3xl font-bold text-zinc-950 dark:text-white sm:text-4xl">
-              Coverage scaled to how you ride
+              Weekly cover
             </h2>
           </div>
 
@@ -401,13 +577,13 @@ const Landing = () => {
                       >
                         {plan.label}
                       </h3>
-                      {plan.weeklyPrice != null && (
+                      {getPlanPrice(plan) != null && (
                         <p
                           className={`font-display tabular-nums mt-2 text-3xl font-bold ${
                             style.featured ? "text-white" : "text-zinc-950 dark:text-white"
                           }`}
                         >
-                          ₹{plan.weeklyPrice}
+                          ₹{getPlanPrice(plan)}
                           <span
                             className={`ml-1 text-xs font-normal ${
                               style.featured ? "text-zinc-300" : "text-zinc-500 dark:text-zinc-400"
@@ -417,13 +593,6 @@ const Landing = () => {
                           </span>
                         </p>
                       )}
-                      <p
-                        className={`mt-2 text-sm leading-relaxed ${
-                          style.featured ? "text-zinc-300" : "text-zinc-600 dark:text-zinc-300"
-                        }`}
-                      >
-                        {plan.description}
-                      </p>
                       <ul
                         className={`mt-5 space-y-2.5 text-xs font-medium ${
                           style.featured ? "text-zinc-200" : "text-zinc-700 dark:text-zinc-300"
@@ -435,7 +604,7 @@ const Landing = () => {
                               style.featured ? "text-[#fb923c]" : "text-[#c2410c] dark:text-[#fb923c]"
                             }`}
                           />
-                          {triggerCount} active weather &amp; AQI triggers
+                          {triggerCount} active triggers
                         </li>
                         <li className="flex items-center gap-2">
                           <CheckCircle2
@@ -451,7 +620,7 @@ const Landing = () => {
                               style.featured ? "text-[#fb923c]" : "text-[#c2410c] dark:text-[#fb923c]"
                             }`}
                           />
-                          Manual UPI or bank payout trail
+                          UPI or bank payout
                         </li>
                       </ul>
                       {isAdmin ? (
@@ -463,7 +632,7 @@ const Landing = () => {
                               : "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
                           }`}
                         >
-                          Manage in Admin Console
+                          Manage plan
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       ) : (
@@ -499,7 +668,7 @@ const Landing = () => {
           <div className="relative z-10 flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-xl">
               <h2 className="font-display text-3xl font-bold text-white sm:text-4xl">
-                Protect next week&apos;s earnings today.
+                Cover next week.
               </h2>
               <p className="mt-2 text-sm text-zinc-300">
                 {platforms.length > 0 ? platforms.join(", ") : "All major platforms"} · {citiesCount > 0 ? `${citiesCount} cities` : "India"}
@@ -509,7 +678,7 @@ const Landing = () => {
               {isSignedIn ? (
                 isAdmin ? (
                   <Link to="/admin" className="btn-emerald px-6 py-3 text-sm">
-                    Open Admin Console
+                    Open console
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 ) : (

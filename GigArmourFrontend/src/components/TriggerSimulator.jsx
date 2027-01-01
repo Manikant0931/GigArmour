@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { motion as Motion } from "framer-motion";
 import toast from "react-hot-toast";
 import { Play, Cloud, Thermometer, Droplets, Eye, CloudDrizzle } from "lucide-react";
 
@@ -79,17 +80,6 @@ const TriggerSimulator = () => {
     );
   }, [condition]);
 
-  const helperText = useMemo(() => {
-    if (!summary || !condition) {
-      return null;
-    }
-    const claimsCreated = summary.claimsCreated || 0;
-    const pendingApproval = summary.claimStatuses?.pendingApproval || 0;
-    const underReview = summary.claimStatuses?.underReview || 0;
-
-    return `Simulated ${summary.condition.label} in ${summary.city}: ${claimsCreated} claim(s) created (${pendingApproval} awaiting approval, ${underReview} under review).`;
-  }, [summary, condition]);
-
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!city || !condition) {
@@ -139,11 +129,8 @@ const TriggerSimulator = () => {
         </span>
         <div>
           <h3 className="font-display text-lg font-bold text-zinc-950 dark:text-white">
-            Trigger Simulator
+            Simulator
           </h3>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Thresholds loaded live from database plan definitions.
-          </p>
         </div>
       </div>
 
@@ -151,7 +138,7 @@ const TriggerSimulator = () => {
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              City with Active Policies
+              City
             </label>
             <select
               className="input-premium"
@@ -168,25 +155,25 @@ const TriggerSimulator = () => {
               </option>
               {cities.map((option) => (
                 <option key={option.name} value={option.name}>
-                  {option.name} ({option.activePolicies || 0} policy)
+                  {option.name} ({option.activePolicies || 0} {(option.activePolicies || 0) === 1 ? "policy" : "policies"})
                 </option>
               ))}
             </select>
             {cities.length === 0 && !citiesLoading && (
-              <p className="mt-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200">
-                No cities with active policies. Purchase a policy first.
+              <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                No active policies yet. Approve a policy in the Policies tab first.
               </p>
             )}
           </div>
 
           <div>
             <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Trigger Value
+              Intensity
               {condition ? ` (threshold ${condition.threshold} ${condition.unit})` : ""}
             </label>
             <div className="relative">
               <input
-                className="input-premium tabular-nums pr-20"
+                className="input-premium pr-20"
                 type="number"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
@@ -203,7 +190,7 @@ const TriggerSimulator = () => {
 
         <div>
           <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Weather Condition
+            Condition
           </label>
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
             {conditionOptions.map((opt) => {
@@ -234,18 +221,33 @@ const TriggerSimulator = () => {
           className="btn-primary w-full py-3.5"
         >
           <Play className={`h-4 w-4 text-[#fb923c] dark:text-zinc-950 ${loading ? "animate-pulse" : ""}`} />
-          {loading ? "Running Simulation..." : "Run Simulation"}
+          {loading ? "Simulating..." : "Simulate"}
         </button>
       </form>
 
-      {helperText && (
+      {loading && (
+        <div className="mt-5 rounded-2xl border border-indigo-500/20 bg-indigo-500/[0.06] p-4">
+          {["Snapshot saved","Riders matched","4-layer fraud scored","Tiered payouts dispatched"].map((step,index)=>(
+            <Motion.div key={step} initial={{opacity:.25,x:-4}} animate={{opacity:1,x:0}} transition={{delay:index*.32}} className="flex min-h-9 items-center gap-3 text-xs text-zinc-300">
+              <Motion.span animate={{scale:[1,.75,1]}} transition={{repeat:Infinity,duration:1.4,delay:index*.18}} className={`h-2 w-2 rounded-full ${index===3?"bg-emerald-500":"bg-indigo-500"}`} />
+              <span className="font-mono">{step}</span>
+            </Motion.div>
+          ))}
+        </div>
+      )}
+
+      {summary && (
         <div className="mt-5 flex items-start gap-3 rounded-2xl border border-zinc-300 bg-zinc-100 p-4 dark:border-zinc-700 dark:bg-zinc-500/10">
           <Cloud className="mt-0.5 h-5 w-5 shrink-0 text-zinc-800 dark:text-zinc-200" />
           <div className="min-w-0">
             <p className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
-              Simulation Complete
+              Complete
             </p>
-            <p className="mt-0.5 text-xs text-zinc-800 dark:text-zinc-200">{helperText}</p>
+            <p className="mt-0.5 text-xs text-zinc-800 dark:text-zinc-200">
+              {summary.city} · {summary.condition.label} · {summary.claimsCreated} claims ·{" "}
+              {summary.claimStatuses?.pendingApproval || 0} pending ·{" "}
+              {summary.claimStatuses?.underReview || 0} review
+            </p>
             {summary?.warning && (
               <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">
                 {summary.warning}

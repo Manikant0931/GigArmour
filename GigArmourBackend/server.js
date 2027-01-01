@@ -16,7 +16,6 @@ const claimsRoutes = require("./routes/claims");
 const weatherRoutes = require("./routes/weather");
 const payoutRoutes = require("./routes/payout");
 const adminRoutes = require("./routes/admin");
-const Policy = require("./models/Policy");
 const triggerEngine = require("./services/triggerEngine");
 
 const requiredEnv = ["MONGO_URI", "CLERK_SECRET_KEY", "CLERK_PUBLISHABLE_KEY"];
@@ -37,15 +36,14 @@ app.use(helmet({
 // CORS Configuration for production
 const allowedOrigins = [
   'http://localhost:5173',     // Local development
+  'http://127.0.0.1:5173',     // Local Vite loopback
   'http://localhost:5174',     // Alternative Vite port
   'http://localhost:3000',      // Alternative local dev
   'http://localhost:5175',      // Alternative Vite port
   'http://localhost:5176',      // Alternative Vite port
   process.env.FRONTEND_URL,     // Vercel frontend URL (set in Railway env)
-  /vercel\.app$/                // Any Vercel preview deployment
+  /^https:\/\/.*\.vercel\.app$/ // Vercel preview deployments
 ].filter(Boolean);
-
-console.log("[CORS] Allowed origins:", allowedOrigins);
 
 const corsOptions = {
   origin: function (origin, callback) {
@@ -157,36 +155,21 @@ let triggerTask;
 
 if (!process.env.VERCEL) {
   ensureDB().then(() => {
-    const checkTriggersForAll = async () => {
-      const today = new Date();
-      const userIds = await Policy.find({
-        status: "active",
-        paymentStatus: "paid",
-        razorpayPaymentId: { $exists: true, $nin: [null, ""] },
-        weekEndDate: { $gt: today }
-      }).distinct("userId");
-
-      for (const userId of userIds) {
-        await triggerEngine.checkTriggersForUser(userId);
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-    };
-
     triggerTask = cron.schedule("*/30 * * * *", async () => {
       try {
-        await checkTriggersForAll();
+        await triggerEngine.checkTriggersForAll();
       } catch (error) {
         console.error("Trigger check failed:", error.message);
       }
     });
 
     httpServer = app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
+      console.info(`Server running on port ${PORT}`);
     });
   });
 
   const shutdown = async (signal) => {
-    console.log(`[Shutdown] Received ${signal}`);
+    console.info(`[Shutdown] Received ${signal}`);
     if (triggerTask) triggerTask.stop();
     if (httpServer) {
       await new Promise((resolve) => httpServer.close(resolve));

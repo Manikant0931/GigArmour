@@ -114,9 +114,9 @@ const ProfileCard = ({ profileUser, onProfileUpdated }) => {
                 </button>
               </div>
 
-              <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-zinc-600 dark:text-zinc-300">
+              <p className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-zinc-600 dark:text-zinc-300">
                 <Mail className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
-                {email}
+                <span className="min-w-0 truncate">{email}</span>
               </p>
 
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">
@@ -443,7 +443,10 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
                 required
               />
               <datalist id="edit-profile-cities">
-                {cities.map((c) => <option key={c} value={c} />)}
+                {cities.map((c) => {
+                  const name = typeof c === "string" ? c : c?.name;
+                  return name ? <option key={name} value={name} /> : null;
+                })}
               </datalist>
             </div>
             <div>

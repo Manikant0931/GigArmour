@@ -12,6 +12,8 @@ router.post("/estimate-premium", policyController.estimatePremium);
 // Protected routes
 router.post("/create-order", requireAuth, policyController.createOrder);
 router.post("/verify-payment", requireAuth, policyController.verifyPayment);
+router.post("/manual-payment", requireAuth, policyController.submitManualPayment);
+router.patch("/admin/:policyId/payment-decision", [requireAuth, requireAdmin], policyController.reviewManualPayment);
 router.post("/purchase", requireAuth, policyController.purchasePolicy);
 router.get("/my-policies", requireAuth, policyController.getMyPolicies);
 router.get("/active", requireAuth, policyController.getActivePolicy);

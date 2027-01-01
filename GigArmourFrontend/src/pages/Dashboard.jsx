@@ -20,17 +20,19 @@ import Navbar from "../components/Navbar";
 import ProfileCard from "../components/ProfileCard";
 import ClaimCard from "../components/ClaimCard";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
+import { CITIES } from "../config/cities";
 
 const tierStyles = {
-  low: "bg-[#ea580c]/15 text-[#fb923c] ring-1 ring-orange-200",
-  medium: "bg-zinc-500/15 text-zinc-200 ring-1 ring-zinc-600",
-  high: "bg-zinc-800 text-zinc-100 ring-1 ring-zinc-600"
+  low: "bg-orange-50 text-[#c2410c] ring-1 ring-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:ring-orange-500/30",
+  medium: "bg-zinc-100 text-zinc-700 ring-1 ring-zinc-300 dark:bg-zinc-500/15 dark:text-zinc-200 dark:ring-zinc-600",
+  high: "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30"
 };
 
 const tierBarStyles = {
   low: "bg-[#ea580c]",
-  medium: "bg-zinc-500",
-  high: "bg-zinc-300"
+  medium: "bg-zinc-500 dark:bg-zinc-400",
+  high: "bg-rose-500 dark:bg-rose-400"
 };
 
 const triggerIcons = {
@@ -54,6 +56,7 @@ const formatDate = (value) => {
 
 const Dashboard = () => {
   const { user } = useAuth();
+  const { isDark } = useTheme();
   const [profileUser, setProfileUser] = useState(user || null);
   const [activePolicy, setActivePolicy] = useState(null);
   const [claims, setClaims] = useState([]);
@@ -66,8 +69,11 @@ const Dashboard = () => {
 
   useEffect(() => {
     let isMounted = true;
+    let requestInFlight = false;
 
     const fetchData = async () => {
+      if (requestInFlight) return;
+      requestInFlight = true;
       try {
         const [policyRes, claimsRes, riskRes, meRes, metaRes] = await Promise.all([
           api.get("/policies/active"),
@@ -95,12 +101,22 @@ const Dashboard = () => {
         console.error("Dashboard fetch error:", error);
       } finally {
         if (isMounted) setLoading(false);
+        requestInFlight = false;
       }
     };
 
     fetchData();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") fetchData();
+    }, 15000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") fetchData();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       isMounted = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
 
@@ -135,6 +151,16 @@ const Dashboard = () => {
   }, [activePolicy, availablePlans, defaultPlanKey]);
 
   const recentClaims = claims.slice(0, 5);
+  const defaultPlan = availablePlans.find((plan) => plan.name === defaultPlanKey);
+  const riderCity = CITIES.find(
+    (city) =>
+      city.name.toLowerCase() ===
+      String(profileUser?.city || riskProfile?.city || "").toLowerCase()
+  );
+  const selectedPlanPremium =
+    riderCity && defaultPlan
+      ? Math.round(riderCity.weeklyPremiumInr * (defaultPlan.premiumMultiplier ?? 1))
+      : defaultPlan?.weeklyPrice ?? weeklyPremium;
 
   const handleWeatherCheck = async () => {
     setIsChecking(true);
@@ -169,7 +195,7 @@ const Dashboard = () => {
   const riskScore = Math.max(0, Math.min(100, Number(riskProfile?.riskScore) || 0));
 
   return (
-    <div className="min-h-screen text-zinc-900 dark:text-zinc-100">
+    <div className={`${isDark ? "precision-shell" : ""} min-h-screen text-zinc-900 dark:text-zinc-100`}>
       <Navbar />
 
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 py-8 sm:px-6">
@@ -186,10 +212,10 @@ const Dashboard = () => {
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 px-6 py-5 dark:border-white/10 sm:px-7">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">
-                  Welcome back, {profileUser?.name || user?.name || "Rider"}
+                  Rider portal
                 </p>
                 <h1 className="font-display mt-1 text-2xl font-bold text-zinc-950 dark:text-white sm:text-3xl">
-                  Your GigArmour is{" "}
+                  Coverage{" "}
                   <span
                     className={
                       activePolicy
@@ -232,7 +258,7 @@ const Dashboard = () => {
                     </div>
                     <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-4 dark:border-white/10 dark:bg-zinc-950/50">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Premium Paid
+                        Premium
                       </p>
                       <p className="font-display tabular-nums mt-2 text-base font-bold text-zinc-950 dark:text-white">
                         ₹{activePolicy.premium ?? weeklyPremium ?? "--"}/week
@@ -240,7 +266,7 @@ const Dashboard = () => {
                     </div>
                     <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-4 dark:border-white/10 dark:bg-zinc-950/50">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Risk Tier
+                        Risk
                       </p>
                       <p className="font-display mt-2 text-base font-bold capitalize text-zinc-950 dark:text-white">
                         {activePolicy.riskTier || riskTier}
@@ -248,7 +274,7 @@ const Dashboard = () => {
                     </div>
                     <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 dark:border-orange-500/30 dark:bg-[#ea580c]/10">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-[#c2410c] dark:text-[#fb923c]">
-                        Active Plan
+                        Plan
                       </p>
                       <p className="font-display mt-2 text-base font-bold capitalize text-[#c2410c] dark:text-white">
                         {activePolicy?.plan || "--"}
@@ -257,15 +283,17 @@ const Dashboard = () => {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-xs dark:border-zinc-800 dark:bg-[#0b0c0e]">
                     <span className="text-zinc-600 dark:text-zinc-300">
-                      {activePolicy.razorpayPaymentId
-                        ? `Paid via Razorpay · ${activePolicy.razorpayPaymentId}`
-                        : "Weekly cover is currently active."}
+                      {activePolicy.paymentMethod === "manual_upi"
+                        ? "Paid via UPI"
+                        : activePolicy.razorpayPaymentId
+                          ? "Paid via Razorpay"
+                          : "Weekly cover active"}
                     </span>
                     <Link
                       to="/policy"
                       className="inline-flex items-center gap-1 font-semibold text-[#c2410c] hover:underline dark:text-[#fb923c]"
                     >
-                      View policy, plans &amp; history
+                      Manage policy
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>
@@ -275,11 +303,8 @@ const Dashboard = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-                        Buy a Weekly Plan
+                        Choose plan
                       </h2>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Pick a tier below to proceed to secure payment.
-                      </p>
                     </div>
                   </div>
 
@@ -290,7 +315,9 @@ const Dashboard = () => {
                         ))
                       : availablePlans.map((plan) => {
                           const isRecommended = plan.name === defaultPlanKey;
-                          const price = plan.weeklyPrice ?? null;
+                          const price = riderCity
+                            ? Math.round(riderCity.weeklyPremiumInr * (plan.premiumMultiplier ?? 1))
+                            : plan.weeklyPrice ?? null;
                           const payouts = Object.values(plan.coverageDetails || {}).map(
                             (d) => d?.payout || 0
                           );
@@ -327,13 +354,6 @@ const Dashboard = () => {
                                 </span>
                               </p>
                               <p
-                                className={`mt-2 text-xs leading-relaxed ${
-                                  isRecommended ? "text-zinc-300" : "text-zinc-600 dark:text-zinc-400"
-                                }`}
-                              >
-                                {plan.description}
-                              </p>
-                              <p
                                 className={`mt-3 text-[11px] font-semibold ${
                                   isRecommended ? "text-[#fb923c]" : "text-zinc-500 dark:text-zinc-400"
                                 }`}
@@ -348,7 +368,7 @@ const Dashboard = () => {
                                     : "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
                                 }`}
                               >
-                                Buy {plan.label} Plan
+                                Buy {plan.label}
                                 <ArrowRight className="h-3.5 w-3.5" />
                               </Link>
                             </div>
@@ -360,13 +380,13 @@ const Dashboard = () => {
             </div>
           </div>
 
-          {/* Dark Risk Profile Card */}
-          <div className="card-dark flex flex-col justify-between p-6">
+          {/* Risk Profile Card */}
+          <div className="card-premium flex flex-col justify-between p-6 dark:border-zinc-800 dark:bg-[#0f1115]">
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-lg font-bold text-white">Risk Profile</h2>
+                <h2 className="font-display text-lg font-bold text-zinc-950 dark:text-white">Risk Profile</h2>
                 {loading ? (
-                  <div className="h-6 w-16 animate-pulse rounded-full bg-white/10" />
+                  <div className="h-6 w-16 animate-pulse rounded-full bg-zinc-200 dark:bg-white/10" />
                 ) : (
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${
@@ -378,32 +398,29 @@ const Dashboard = () => {
                 )}
               </div>
 
-              <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur-md">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-400">
-                  {activePolicy ? "Weekly Premium Paid" : "Starting Weekly Quote"}
+              <div className="mt-6 rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-white/10 dark:bg-white/[0.06] dark:backdrop-blur-md">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">
+                  {activePolicy ? "Premium" : "Quote"}
                 </p>
                 {loading ? (
-                  <div className="mt-2 h-8 w-28 animate-pulse rounded-full bg-white/10" />
+                  <div className="mt-2 h-8 w-28 animate-pulse rounded-full bg-zinc-200 dark:bg-white/10" />
                 ) : (
-                  <p className="font-display tabular-nums mt-1.5 text-3xl font-bold text-white">
+                  <p className="font-display tabular-nums mt-1.5 text-3xl font-bold text-zinc-950 dark:text-white">
                     ₹
-                    {activePolicy?.premium ??
-                      availablePlans.find((p) => p.name === defaultPlanKey)?.weeklyPrice ??
-                      weeklyPremium ??
-                      "--"}
-                    <span className="ml-1 text-sm font-normal text-zinc-400">/week</span>
+                    {activePolicy?.premium ?? selectedPlanPremium ?? "--"}
+                    <span className="ml-1 text-sm font-normal text-zinc-500 dark:text-zinc-400">/week</span>
                   </p>
                 )}
               </div>
 
               <div className="mt-6">
-                <div className="flex items-center justify-between text-xs text-zinc-300">
+                <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-300">
                   <span className="font-medium">
                     {riskProfile?.city || profileUser?.city || "City"}
                   </span>
-                  <span className="tabular-nums font-bold text-white">{riskScore}/100</span>
+                  <span className="tabular-nums font-bold text-zinc-950 dark:text-white">{riskScore}/100</span>
                 </div>
-                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
                       tierBarStyles[riskTier] || tierBarStyles.medium
@@ -414,8 +431,8 @@ const Dashboard = () => {
               </div>
             </div>
 
-            <div className="relative z-10 mt-6 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-zinc-300">
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#fb923c]" />
+            <div className="relative z-10 mt-6 flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-zinc-300">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#c2410c] dark:text-[#fb923c]" />
               <span className="tabular-nums truncate">{locationLabel}</span>
             </div>
           </div>
@@ -426,11 +443,8 @@ const Dashboard = () => {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 px-6 py-5 dark:border-white/10 sm:px-7">
             <div>
               <h2 className="font-display text-lg font-bold text-zinc-950 dark:text-white">
-                {activePolicy ? "Active Policy Coverage & Live Weather" : "Trigger Payout Preview & Live Weather"}
+                {activePolicy ? "Coverage" : "Payout preview"}
               </h2>
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                On-demand live GPS weather check.
-              </p>
             </div>
             <button
               type="button"
@@ -440,10 +454,10 @@ const Dashboard = () => {
             >
               <RefreshCw
                 className={`h-4 w-4 text-[#c2410c] dark:text-[#fb923c] ${
-                  isChecking ? "animate-spin" : ""
+                  isChecking || loading ? "animate-spin" : ""
                 }`}
               />
-              {isChecking ? "Checking..." : "Check My Weather Now"}
+              {isChecking ? "Checking..." : loading ? "Loading..." : "Check weather"}
             </button>
           </div>
 
@@ -452,13 +466,13 @@ const Dashboard = () => {
               <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {[
                   {
-                    label: "Rain Intensity",
+                    label: "Rain",
                     value: `${weatherSnapshot.rainIntensity?.toFixed(2) ?? "--"} mm/hr`,
                     icon: CloudRain,
                     accent: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200"
                   },
                   {
-                    label: "Temperature",
+                    label: "Heat",
                     value: `${weatherSnapshot.temperature?.toFixed(1) ?? "--"} °C`,
                     icon: Thermometer,
                     accent: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200"
@@ -470,7 +484,7 @@ const Dashboard = () => {
                     accent: "bg-zinc-100 text-zinc-700 dark:bg-white/10 dark:text-zinc-200"
                   },
                   {
-                    label: "Air Quality (AQI)",
+                    label: "AQI",
                     value: `${Math.round(weatherSnapshot.finalAQI ?? 0)}`,
                     icon: Wind,
                     accent: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200"
@@ -500,9 +514,9 @@ const Dashboard = () => {
               <table className="w-full text-left text-sm">
                 <thead className="bg-zinc-50/80 text-[11px] font-semibold uppercase tracking-[0.15em] text-zinc-400 dark:bg-zinc-950/60">
                   <tr>
-                    <th className="px-5 py-3.5">Trigger</th>
-                    <th className="px-5 py-3.5">Threshold</th>
-                    <th className="px-5 py-3.5 text-right">Payout</th>
+                    <th className="px-3 py-3 sm:px-5 sm:py-3.5">Trigger</th>
+                    <th className="px-3 py-3 sm:px-5 sm:py-3.5">Threshold</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-right sm:px-5 sm:py-3.5">Payout</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 bg-white dark:divide-white/5 dark:bg-transparent">
@@ -510,20 +524,20 @@ const Dashboard = () => {
                     const Icon = row.icon;
                     return (
                       <tr key={row.key} className="transition hover:bg-zinc-50/60 dark:hover:bg-white/[0.03]">
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${row.accent}`}>
-                              <Icon className="h-4 w-4" />
+                        <td className="px-3 py-3 sm:px-5 sm:py-3.5">
+                          <div className="flex items-center gap-2 sm:gap-3">
+                            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg sm:h-8 sm:w-8 ${row.accent}`}>
+                              <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                             </span>
-                            <span className="font-semibold text-zinc-900 dark:text-white">
+                            <span className="text-xs font-semibold text-zinc-900 dark:text-white sm:text-sm">
                               {row.label}
                             </span>
                           </div>
                         </td>
-                        <td className="tabular-nums px-5 py-3.5 text-zinc-600 dark:text-zinc-300">
+                        <td className="tabular-nums whitespace-nowrap px-3 py-3 text-xs text-zinc-600 dark:text-zinc-300 sm:px-5 sm:py-3.5 sm:text-sm">
                           {row.threshold} {row.unit}
                         </td>
-                        <td className="tabular-nums px-5 py-3.5 text-right font-display text-base font-bold text-zinc-950 dark:text-white">
+                        <td className="tabular-nums whitespace-nowrap px-3 py-3 text-right font-display text-sm font-bold text-zinc-950 dark:text-white sm:px-5 sm:py-3.5 sm:text-base">
                           ₹{row.payout}
                         </td>
                       </tr>
@@ -539,11 +553,8 @@ const Dashboard = () => {
           <div className="mb-5 flex items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-lg font-bold text-zinc-950 dark:text-white">
-                Recent Claims
+                Claims
               </h2>
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                Latest triggered claims.
-              </p>
             </div>
             <Link
               to="/claims"
@@ -556,11 +567,11 @@ const Dashboard = () => {
           <div className="grid gap-4">
             {recentClaims.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-zinc-200 bg-zinc-50/60 p-8 text-center dark:border-white/10 dark:bg-zinc-950/40">
-                <p className="text-sm font-medium text-zinc-600 dark:text-zinc-300">
-                  No claims filed yet.
+                <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                  No claims yet.
                 </p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Claims auto-trigger on severe weather.
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  When weather crosses a trigger threshold in your zone, claims appear here automatically.
                 </p>
               </div>
             ) : (

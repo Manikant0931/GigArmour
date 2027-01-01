@@ -14,6 +14,7 @@ const {
 } = require("../services/sessionService");
 const { clerkClient, getAuth } = require("@clerk/express");
 const z = require("zod");
+const { getCityByName, isLocationInsideCity } = require("../config/cities");
 
 const parseUserAgent = (ua = "") => {
   const s = String(ua || "");
@@ -122,6 +123,7 @@ const onboardingSchema = z.object({
   name: z.string().trim().min(2, "Full name is required").max(80).optional(),
   avatarUrl: z.string().max(2_500_000).nullable().optional(),
   phone: z.string().min(1, "Phone number is required"),
+  upiId: z.string().trim().regex(/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/, "Enter a valid UPI ID"),
   city: z.string().min(1, "City is required"),
   pincode: z.string().min(1, "Pincode is required"),
   platform: z.enum(["Zomato", "Swiggy", "Amazon", "Zepto", "Blinkit"], {
@@ -379,6 +381,7 @@ const authController = {
         name: submittedName,
         avatarUrl: submittedAvatar,
         phone,
+        upiId,
         city,
         pincode,
         platform,
@@ -386,6 +389,17 @@ const authController = {
         workHoursPerDay,
         location
       } = parsed.data;
+
+      const canonicalCity = getCityByName(city);
+      if (!canonicalCity) {
+        return res.status(400).json({ message: "Select one of the 24 supported cities", code: "CITY_NOT_SUPPORTED" });
+      }
+      if (!isLocationInsideCity(canonicalCity.name, location.lat, location.lon)) {
+        return res.status(400).json({
+          message: `Location is outside the ${canonicalCity.geofenceRadiusKm} km geofence for ${canonicalCity.name}`,
+          code: "OUTSIDE_CITY_GEOFENCE"
+        });
+      }
 
       // Fetch verified user details from Clerk (never trust client-submitted email)
       let clerkUser;
@@ -416,7 +430,8 @@ const authController = {
         ...(submittedAvatar ? { avatarUrl: submittedAvatar } : {}),
         ...(email ? { email } : {}),
         phone,
-        city,
+        upiId,
+        city: canonicalCity.name,
         pincode,
         platform,
         averageDailyDeliveries,
@@ -503,6 +518,19 @@ const authController = {
       }
 
       const updates = { ...parsed.data };
+      if (updates.city) {
+        const canonicalCity = getCityByName(updates.city);
+        if (!canonicalCity) {
+          return res.status(400).json({ message: "Select one of the 24 supported cities", code: "CITY_NOT_SUPPORTED" });
+        }
+        updates.city = canonicalCity.name;
+        if (updates.location && !isLocationInsideCity(canonicalCity.name, updates.location.lat, updates.location.lon)) {
+          return res.status(400).json({
+            message: `Location is outside the ${canonicalCity.geofenceRadiusKm} km geofence for ${canonicalCity.name}`,
+            code: "OUTSIDE_CITY_GEOFENCE"
+          });
+        }
+      }
       if (updates.location) {
         updates.locationUpdatedAt = new Date();
       }

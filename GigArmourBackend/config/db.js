@@ -11,7 +11,6 @@ const connectDB = async () => {
     connectPromise = mongoose
       .connect(process.env.MONGO_URI)
       .then((conn) => {
-        console.log("MongoDB connected");
         return conn;
       })
       .catch((error) => {

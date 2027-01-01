@@ -192,7 +192,9 @@ const payoutController = {
       return res.status(200).json({
         message: idempotent
           ? "Manual payout already recorded for this reference"
-          : `Manual payout of ₹${payout.amount} recorded & claim marked as Paid`,
+          : claim.status === "paid"
+            ? `Manual payout of ₹${payout.amount} recorded; claim fully paid`
+            : `Manual payout tranche of ₹${payout.amount} recorded`,
         claim,
         payout
       });

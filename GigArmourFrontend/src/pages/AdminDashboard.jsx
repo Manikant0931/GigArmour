@@ -41,10 +41,12 @@ import {
   TrendingUp,
   Users,
   Wallet,
+  XCircle,
   Zap
 } from "lucide-react";
 
 import api from "../api/axios";
+import { useTheme } from "../context/ThemeContext";
 import Navbar from "../components/Navbar";
 import TriggerSimulator from "../components/TriggerSimulator";
 import ClaimDetailDrawer from "../components/ClaimDetailDrawer";
@@ -53,9 +55,11 @@ import UserDetailDrawer from "../components/UserDetailDrawer";
 const PIE_COLORS = ["#ea580c", "#18181b", "#71717a", "#f97316", "#a1a1aa"];
 
 const statusLabels = {
-  approved: "Approved · Pay Manually",
-  pending_approval: "Awaiting Approval",
-  under_review: "Under Review",
+  approved: "Approved",
+  pending_approval: "Pending",
+  under_review: "Review",
+  provisional: "Provisional",
+  held: "Held",
   rejected: "Rejected",
   paid: "Paid",
   pending: "Pending"
@@ -65,6 +69,8 @@ const statusBadges = {
   approved: "bg-orange-50 text-[#c2410c] border-orange-200 dark:bg-[#ea580c]/15 dark:text-[#fb923c] dark:border-orange-500/30",
   pending_approval: "bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700",
   under_review: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
+  provisional: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
+  held: "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30",
   rejected: "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30",
   paid: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
   pending: "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700"
@@ -105,7 +111,27 @@ const downloadCsv = (filename, headers, rows) => {
   URL.revokeObjectURL(url);
 };
 
+const UserAvatar = ({ name, avatarUrl }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  if (avatarUrl && !imgFailed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name || "User"}
+        onError={() => setImgFailed(true)}
+        className="h-8 w-8 shrink-0 rounded-full object-cover"
+      />
+    );
+  }
+  return (
+    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-zinc-100 dark:text-zinc-950">
+      {(name || "U").slice(0, 1).toUpperCase()}
+    </div>
+  );
+};
+
 const AdminDashboard = () => {
+  const { isDark } = useTheme();
   const [searchParams, setSearchParams] = useSearchParams();
   const readParam = (key, fallback) => searchParams.get(key) ?? fallback;
   const readPageParam = (key) => Math.max(1, parseInt(searchParams.get(key) || "1", 10) || 1);
@@ -185,6 +211,8 @@ const AdminDashboard = () => {
     totalPages: 0
   }));
   const [policiesLoading, setPoliciesLoading] = useState(false);
+  const [policyActionId, setPolicyActionId] = useState(null);
+  const [policyRejectReasons, setPolicyRejectReasons] = useState({});
   const [policyFilters, setPolicyFilters] = useState(() => ({
     search: readParam("p_q", ""),
     plan: readParam("p_plan", "all"),
@@ -357,6 +385,32 @@ const AdminDashboard = () => {
       setPoliciesLoading(false);
     }
   }, [policyFilters, policiesPagination.page, policiesPagination.limit]);
+
+  const handlePolicyPaymentDecision = async (policyId, decision) => {
+    const reason = policyRejectReasons[policyId]?.trim() || "";
+    if (decision === "rejected" && reason.length < 5) {
+      toast.error("Add a rejection reason (minimum 5 characters)");
+      return;
+    }
+    setPolicyActionId(policyId);
+    try {
+      const response = await api.patch(`/policies/admin/${policyId}/payment-decision`, {
+        decision,
+        ...(decision === "rejected" ? { reason } : {})
+      });
+      toast.success(response.data?.message || `Payment ${decision}`);
+      setPolicyRejectReasons((current) => {
+        const next = { ...current };
+        delete next[policyId];
+        return next;
+      });
+      await Promise.all([fetchPolicies(), fetchOverview()]);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Unable to review policy payment");
+    } finally {
+      setPolicyActionId(null);
+    }
+  };
 
   const fetchAuditLogs = useCallback(async () => {
     setLogsLoading(true);
@@ -546,24 +600,23 @@ const AdminDashboard = () => {
 
   const tabs = [
     { id: "analytics", label: "Analytics", icon: BarChart3 },
-    { id: "users", label: "Riders & Users", icon: Users },
-    { id: "logins", label: "Login Activity", icon: LogIn },
-    { id: "claims", label: "Claims Queue", icon: FileText, badge: (s.pendingApprovalCount || 0) + (s.underReviewCount || 0) + (s.approvedCount || 0) },
-    { id: "policies", label: "Policies & Payments", icon: CreditCard },
+    { id: "users", label: "Riders", icon: Users },
+    { id: "logins", label: "Logins", icon: LogIn },
+    { id: "claims", label: "Claims", icon: FileText, badge: (s.pendingApprovalCount || 0) + (s.underReviewCount || 0) + (s.approvedCount || 0) },
+    { id: "policies", label: "Policies", icon: CreditCard },
     { id: "audit", label: "Audit Log", icon: History },
     { id: "simulator", label: "Trigger Simulator", icon: Zap }
   ];
 
   return (
-    <div className="min-h-screen text-zinc-900 dark:text-zinc-100">
+    <div className={`${isDark ? "precision-shell" : ""} min-h-screen text-zinc-900 dark:text-zinc-100`}>
       <Navbar />
       <main className="mx-auto w-full max-w-7xl space-y-6 px-5 py-8 sm:px-6">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
           <div className="animate-command-title">
             <h1 className="text-3xl font-extrabold tracking-tight text-zinc-950 dark:text-white sm:text-4xl lg:text-[2.6rem]">
-              GigArmour{" "}
-              <span className="animate-command-accent">Command Center</span>
+              <span className="animate-command-accent">Command center</span>
             </h1>
             <div className="animate-command-line mt-2 h-1 w-20 rounded-full bg-gradient-to-r from-[#ea580c] to-[#fb923c]" />
           </div>
@@ -588,7 +641,7 @@ const AdminDashboard = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800">
+        <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -628,146 +681,188 @@ const AdminDashboard = () => {
               {/* Primary KPI Grid */}
               <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                 <StatCard
-                  label="Total Users"
+                  label="Users"
                   value={s.totalUsers || 0}
-                  sub={`${s.totalRiders || 0} riders · ${s.totalAdmins || 0} admin · ${s.pendingOnboarding || 0} pending`}
                   icon={Users}
                 />
                 <StatCard
-                  label="Active Logins"
+                  label="Logins"
                   value={s.activeLogins24h || 0}
-                  sub={`${s.activeLogins7d || 0} active in 7d · +${s.newUsers7d || 0} new`}
                   icon={Activity}
                 />
                 <StatCard
-                  label="Premium Revenue"
+                  label="Revenue"
                   value={`₹${s.totalPremiumRevenue || 0}`}
-                  sub={`${s.activePolicies || 0} active / ${s.totalPolicies || 0} total · ${s.razorpayPaidPolicies || 0} Razorpay`}
                   icon={Wallet}
                 />
                 <StatCard
-                  label="Total Paid Out"
+                  label="Paid out"
                   value={`₹${s.totalPaidOut || 0}`}
-                  sub={`Loss ratio ${s.lossRatio || 0}% · Avg claim ₹${s.avgClaimAmount || 0}`}
                   icon={TrendingUp}
                 />
                 <StatCard
-                  label="Active Policy Rate"
+                  label="Policy rate"
                   value={`${s.policyConversionRate || 0}%`}
-                  sub={`${s.onboardedRiders || 0} onboarded riders · Avg ₹${s.avgPremium || 0}/wk`}
                   icon={ShieldCheck}
                 />
                 <StatCard
-                  label="Payout Setup Rate"
+                  label="Payout setup"
                   value={`${s.payoutSetupRate || 0}%`}
-                  sub={`${s.ridersWithPayout || 0} riders with UPI/Bank`}
                   icon={CreditCard}
                 />
                 <StatCard
-                  label="Pending Approval"
+                  label="Pending"
                   value={s.pendingApprovalCount || 0}
-                  sub={`₹${s.pendingApprovalAmount || 0} queued · ${s.approvedCount || 0} awaiting manual pay`}
                   icon={CheckSquare}
                 />
                 <StatCard
-                  label="Approval Rate"
+                  label="Approval rate"
                   value={`${s.approvalRate || 0}%`}
-                  sub={`Avg fraud score ${s.avgFraudScore || 0} · ${s.pendingAppealsCount || 0} appeals`}
                   icon={AlertTriangle}
                 />
               </section>
 
               {/* Trend Charts */}
               <section className="grid gap-5 lg:grid-cols-2">
-                <ChartCard title="14-Day Revenue vs Payouts (₹)" subtitle="Weekly premiums collected vs settled claims">
-                  <ResponsiveContainer width="100%" height={260}>
-                    <AreaChart data={trend}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
-                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Area type="monotone" dataKey="revenue" name="Revenue (₹)" stroke="#ea580c" fill="#ea580c" fillOpacity={0.18} strokeWidth={2} />
-                      <Area type="monotone" dataKey="payouts" name="Payouts (₹)" stroke="#18181b" fill="#71717a" fillOpacity={0.18} strokeWidth={2} />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                <ChartCard title="Revenue">
+                  {trend.length === 0 ? (
+                    <div className="flex h-[260px] items-center justify-center text-xs text-zinc-500">No revenue trend data yet.</div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height={260}>
+                      <AreaChart data={trend}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
+                        <XAxis dataKey="date" tick={{ fontSize: 11, fill: isDark ? "#a1a1aa" : "#52525b" }} />
+                        <YAxis tick={{ fontSize: 11, fill: isDark ? "#a1a1aa" : "#52525b" }} />
+                        <Tooltip
+                          contentStyle={
+                            isDark
+                              ? { backgroundColor: "#18181b", borderColor: "#27272a", color: "#f4f4f5", borderRadius: 10 }
+                              : { borderRadius: 10 }
+                          }
+                        />
+                        <Legend wrapperStyle={{ fontSize: 12, color: isDark ? "#d4d4d8" : "#3f3f46" }} />
+                        <Area type="monotone" dataKey="revenue" name="Revenue (₹)" stroke="#ea580c" fill="#ea580c" fillOpacity={0.18} strokeWidth={2} />
+                        <Area type="monotone" dataKey="payouts" name="Payouts (₹)" stroke={isDark ? "#a1a1aa" : "#3f3f46"} fill="#71717a" fillOpacity={0.18} strokeWidth={2} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  )}
                 </ChartCard>
 
-                <ChartCard title="14-Day Logins & Signups" subtitle="User session activity and onboarding velocity">
-                  <ResponsiveContainer width="100%" height={260}>
-                    <AreaChart data={trend}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
-                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Area type="monotone" dataKey="logins" name="Logins" stroke="#ea580c" fill="#ea580c" fillOpacity={0.16} strokeWidth={2} />
-                      <Area type="monotone" dataKey="signups" name="New Users" stroke="#52525b" fill="#71717a" fillOpacity={0.16} strokeWidth={2} />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                <ChartCard title="Logins">
+                  {trend.length === 0 ? (
+                    <div className="flex h-[260px] items-center justify-center text-xs text-zinc-500">No login trend data yet.</div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height={260}>
+                      <AreaChart data={trend}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
+                        <XAxis dataKey="date" tick={{ fontSize: 11, fill: isDark ? "#a1a1aa" : "#52525b" }} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: isDark ? "#a1a1aa" : "#52525b" }} />
+                        <Tooltip
+                          contentStyle={
+                            isDark
+                              ? { backgroundColor: "#18181b", borderColor: "#27272a", color: "#f4f4f5", borderRadius: 10 }
+                              : { borderRadius: 10 }
+                          }
+                        />
+                        <Legend wrapperStyle={{ fontSize: 12, color: isDark ? "#d4d4d8" : "#3f3f46" }} />
+                        <Area type="monotone" dataKey="logins" name="Logins" stroke="#ea580c" fill="#ea580c" fillOpacity={0.16} strokeWidth={2} />
+                        <Area type="monotone" dataKey="signups" name="New Users" stroke={isDark ? "#a1a1aa" : "#52525b"} fill="#71717a" fillOpacity={0.16} strokeWidth={2} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  )}
                 </ChartCard>
               </section>
 
               {/* Rider Breakdown Charts */}
               <section className="grid gap-5 lg:grid-cols-3">
-                <ChartCard title="Riders by Delivery Platform" subtitle="Registered rider distribution">
-                  <ResponsiveContainer width="100%" height={230}>
-                    <BarChart data={b.usersByPlatform || []}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
-                      <XAxis dataKey="platform" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="riders" name="Riders" fill="#ea580c" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <ChartCard title="Platforms">
+                  {(b.usersByPlatform || []).length === 0 ? (
+                    <div className="flex h-[230px] items-center justify-center text-xs text-zinc-500">No rider platform data yet.</div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height={230}>
+                      <BarChart data={b.usersByPlatform || []}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
+                        <XAxis dataKey="platform" tick={{ fontSize: 11, fill: isDark ? "#a1a1aa" : "#52525b" }} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: isDark ? "#a1a1aa" : "#52525b" }} />
+                        <Tooltip
+                          contentStyle={
+                            isDark
+                              ? { backgroundColor: "#18181b", borderColor: "#27272a", color: "#f4f4f5", borderRadius: 10 }
+                              : { borderRadius: 10 }
+                          }
+                        />
+                        <Bar dataKey="riders" name="Riders" fill="#ea580c" radius={[6, 6, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
                 </ChartCard>
 
-                <ChartCard title="Policies by Plan Tier" subtitle="Count & premium mix">
-                  <ResponsiveContainer width="100%" height={230}>
-                    <PieChart>
-                      <Pie
-                        data={(b.policiesByPlan || []).map((p) => ({ name: formatLabel(p.plan), value: p.count, revenue: p.revenue }))}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={48}
-                        outerRadius={80}
-                        paddingAngle={3}
-                      >
-                        {(b.policiesByPlan || []).map((_, idx) => (
-                          <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(val, name, props) => [`${val} policies (₹${props?.payload?.revenue || 0})`, name]} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
+                <ChartCard title="Plans">
+                  {(b.policiesByPlan || []).length === 0 ? (
+                    <div className="flex h-[230px] items-center justify-center text-xs text-zinc-500">No policy plan data yet.</div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height={230}>
+                      <PieChart>
+                        <Pie
+                          data={(b.policiesByPlan || []).map((p) => ({ name: formatLabel(p.plan), value: p.count, revenue: p.revenue }))}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={48}
+                          outerRadius={80}
+                          paddingAngle={3}
+                        >
+                          {(b.policiesByPlan || []).map((_, idx) => (
+                            <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(val, name, props) => [`${val} policies (₹${props?.payload?.revenue || 0})`, name]}
+                          contentStyle={
+                            isDark
+                              ? { backgroundColor: "#18181b", borderColor: "#27272a", color: "#f4f4f5", borderRadius: 10 }
+                              : { borderRadius: 10 }
+                          }
+                        />
+                        <Legend wrapperStyle={{ fontSize: 12, color: isDark ? "#d4d4d8" : "#3f3f46" }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  )}
                 </ChartCard>
 
-                <ChartCard title="Claims by Weather Trigger" subtitle="Volume across disruption types">
-                  <ResponsiveContainer width="100%" height={230}>
-                    <BarChart data={(b.claimsByTrigger || []).map((t) => ({ ...t, name: getTriggerLabel(t.triggerType) }))} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
-                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                      <YAxis type="category" dataKey="name" width={95} tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="count" name="Claims" fill="#18181b" radius={[0, 6, 6, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <ChartCard title="Triggers">
+                  {(b.claimsByTrigger || []).length === 0 ? (
+                    <div className="flex h-[230px] items-center justify-center text-xs text-zinc-500">No trigger claims yet.</div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height={230}>
+                      <BarChart data={(b.claimsByTrigger || []).map((t) => ({ ...t, name: getTriggerLabel(t.triggerType) }))} layout="vertical">
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.2)" />
+                        <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: isDark ? "#a1a1aa" : "#52525b" }} />
+                        <YAxis type="category" dataKey="name" width={95} tick={{ fontSize: 11, fill: isDark ? "#a1a1aa" : "#52525b" }} />
+                        <Tooltip
+                          contentStyle={
+                            isDark
+                              ? { backgroundColor: "#18181b", borderColor: "#27272a", color: "#f4f4f5", borderRadius: 10 }
+                              : { borderRadius: 10 }
+                          }
+                        />
+                        <Bar dataKey="count" name="Claims" fill={isDark ? "#a1a1aa" : "#18181b"} radius={[0, 6, 6, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
                 </ChartCard>
               </section>
 
               {/* Top Cities & Recent Logins */}
-              <section className="grid gap-5 lg:grid-cols-[1.3fr_0.7fr]">
+              <section className="grid items-start gap-5 lg:grid-cols-[1.3fr_0.7fr]">
                 <div className="card-premium overflow-hidden">
                   <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
                     <div>
-                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Top Cities Performance</h3>
-                      <p className="text-xs text-zinc-500">Riders, active policies, revenue, and claims by city</p>
+                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Cities</h3>
                     </div>
                     <button type="button" onClick={() => setActiveTab("users")} className="text-xs font-semibold text-[#c2410c] hover:underline dark:text-[#fb923c]">
-                      View all riders →
+                      Riders →
                     </button>
                   </div>
                   <div className="overflow-x-auto">
@@ -805,8 +900,7 @@ const AdminDashboard = () => {
                 <div className="card-premium overflow-hidden">
                   <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
                     <div>
-                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Latest Logins</h3>
-                      <p className="text-xs text-zinc-500">Real-time session events</p>
+                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Logins</h3>
                     </div>
                     <button type="button" onClick={() => setActiveTab("logins")} className="text-xs font-semibold text-[#c2410c] hover:underline dark:text-[#fb923c]">
                       Full log →
@@ -998,13 +1092,7 @@ const AdminDashboard = () => {
                         <tr key={u._id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-2.5">
-                              {u.avatarUrl ? (
-                                <img src={u.avatarUrl} alt={u.name} className="h-8 w-8 rounded-full object-cover" />
-                              ) : (
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-zinc-100 dark:text-zinc-950">
-                                  {(u.name || "U").slice(0, 1).toUpperCase()}
-                                </div>
-                              )}
+                              <UserAvatar name={u.name} avatarUrl={u.avatarUrl} />
                               <div className="min-w-0">
                                 <p className="font-semibold text-zinc-950 dark:text-white truncate">{u.name}</p>
                                 <p className="text-[11px] text-zinc-500 truncate">{u.email || "No email"}</p>
@@ -1042,7 +1130,7 @@ const AdminDashboard = () => {
                               {formatDateTime(u.lastLoginAt)}
                             </p>
                             <p className="font-mono text-[10px] text-zinc-500">
-                              {u.loginCount || 0} logins · {u.authProvider || "clerk"}
+                              {u.loginCount || 0} {(u.loginCount || 0) === 1 ? "login" : "logins"} · {u.authProvider || "clerk"}
                             </p>
                             {u.lastLoginIp && <p className="font-mono text-[10px] text-zinc-400">{u.lastLoginIp}</p>}
                           </td>
@@ -1152,17 +1240,19 @@ const AdminDashboard = () => {
         {activeTab === "logins" && (
           <div className="space-y-4">
             <div className="card-premium flex flex-wrap items-center gap-3 p-4">
-              <Search className="h-4 w-4 text-zinc-500" />
-              <input
-                type="text"
-                value={loginFilters.search}
-                onChange={(e) => {
-                  setLoginFilters((p) => ({ ...p, search: e.target.value }));
-                  setLoginPagination((p) => ({ ...p, page: 1 }));
-                }}
-                placeholder="Search by name, email, IP, device, or provider..."
-                className="input-premium max-w-md py-2"
-              />
+              <div className="relative w-full max-w-md flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  value={loginFilters.search}
+                  onChange={(e) => {
+                    setLoginFilters((p) => ({ ...p, search: e.target.value }));
+                    setLoginPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  placeholder="Search by name, email, IP, device, or provider..."
+                  className="input-premium py-2 pl-9"
+                />
+              </div>
               <select
                 value={loginFilters.role}
                 onChange={(e) => {
@@ -1282,6 +1372,8 @@ const AdminDashboard = () => {
                     { label: "All statuses", value: "all" },
                     { label: "Awaiting Approval", value: "pending_approval" },
                     { label: "Under Review", value: "under_review" },
+                    { label: "Provisional", value: "provisional" },
+                    { label: "Held", value: "held" },
                     { label: "Approved", value: "approved" },
                     { label: "Rejected", value: "rejected" },
                     { label: "Paid", value: "paid" }
@@ -1475,7 +1567,7 @@ const AdminDashboard = () => {
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                 </button>
-                                {(claim.status === "under_review" || claim.status === "pending_approval") && (
+                                {["under_review", "pending_approval", "provisional", "held"].includes(claim.status) && (
                                   <>
                                     <button
                                       type="button"
@@ -1530,22 +1622,24 @@ const AdminDashboard = () => {
                 <StatCard label="Total Revenue" value={`₹${Math.round(policySummary.totalRevenue || 0)}`} icon={Wallet} />
                 <StatCard label="Total Policies" value={policySummary.totalPolicies || 0} icon={FileText} />
                 <StatCard label="Active Now" value={policySummary.activePolicies || 0} icon={ShieldCheck} />
-                <StatCard label="Razorpay Verified" value={policySummary.razorpayVerified || 0} icon={CreditCard} />
+                <StatCard label="Payments Verified" value={policySummary.verifiedPayments || 0} icon={CreditCard} />
               </div>
             )}
 
             <div className="card-premium flex flex-wrap items-center gap-3 p-4">
-              <Search className="h-4 w-4 text-zinc-500" />
-              <input
-                type="text"
-                value={policyFilters.search}
-                onChange={(e) => {
-                  setPolicyFilters((p) => ({ ...p, search: e.target.value }));
-                  setPoliciesPagination((p) => ({ ...p, page: 1 }));
-                }}
-                placeholder="Search rider, email, city, or Razorpay ID..."
-                className="input-premium max-w-sm py-2"
-              />
+              <div className="relative w-full max-w-sm flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  value={policyFilters.search}
+                  onChange={(e) => {
+                    setPolicyFilters((p) => ({ ...p, search: e.target.value }));
+                    setPoliciesPagination((p) => ({ ...p, page: 1 }));
+                  }}
+                  placeholder="Search rider, email, city, or Razorpay ID..."
+                  className="input-premium py-2 pl-9"
+                />
+              </div>
               <select
                 value={policyFilters.plan}
                 onChange={(e) => {
@@ -1568,8 +1662,10 @@ const AdminDashboard = () => {
                 className="input-premium w-36 py-2"
               >
                 <option value="all">All statuses</option>
+                <option value="pending_verification">Pending verification</option>
                 <option value="active">Active</option>
                 <option value="expired">Expired</option>
+                <option value="rejected">Rejected</option>
                 <option value="cancelled">Cancelled</option>
               </select>
             </div>
@@ -1584,15 +1680,16 @@ const AdminDashboard = () => {
                       <th className="px-4 py-3">Plan</th>
                       <th className="px-4 py-3">Period</th>
                       <th className="px-4 py-3">Premium</th>
-                      <th className="px-4 py-3">Razorpay Order / Payment</th>
+                      <th className="px-4 py-3">Payment Reference</th>
                       <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                     {policiesLoading ? (
-                      <tr><td colSpan="7" className="px-5 py-10 text-center text-zinc-500">Loading policies...</td></tr>
+                      <tr><td colSpan="8" className="px-5 py-10 text-center text-zinc-500">Loading policies...</td></tr>
                     ) : policies.length === 0 ? (
-                      <tr><td colSpan="7" className="px-5 py-10 text-center text-zinc-500">No policies found.</td></tr>
+                      <tr><td colSpan="8" className="px-5 py-10 text-center text-zinc-500">No policies found.</td></tr>
                     ) : (
                       policies.map((p) => (
                         <tr key={p._id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
@@ -1615,10 +1712,12 @@ const AdminDashboard = () => {
                           </td>
                           <td className="tabular-nums px-4 py-3 font-bold text-zinc-950 dark:text-white">₹{p.premium}</td>
                           <td className="px-4 py-3 font-mono text-[10px] text-zinc-500">
-                            {p.razorpayPaymentId ? (
+                            {p.manualUtr || p.razorpayPaymentId ? (
                               <div>
-                                <p className="font-semibold text-emerald-700 dark:text-emerald-300">{p.razorpayPaymentId}</p>
-                                {p.razorpayOrderId && <p>{p.razorpayOrderId}</p>}
+                                <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                  {p.manualUtr ? `UPI · ${p.manualUtr}` : p.razorpayPaymentId}
+                                </p>
+                                {p.razorpayOrderId && <p>Order · {p.razorpayOrderId}</p>}
                               </div>
                             ) : (
                               <span className="text-zinc-400">Legacy / Pre-Razorpay</span>
@@ -1630,8 +1729,52 @@ const AdminDashboard = () => {
                                 ? "bg-orange-50 text-[#c2410c] dark:bg-[#ea580c]/15 dark:text-[#fb923c]"
                                 : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
                             }`}>
-                              {p.isCurrentlyActive ? "active" : p.status}
+                            {p.isCurrentlyActive ? "Active" : formatLabel(p.status)}
                             </span>
+                          </td>
+                          <td className="min-w-64 px-4 py-3">
+                            {p.status === "pending_verification" && p.paymentMethod === "manual_upi" ? (
+                            <div className="space-y-2">
+                              <p className="text-[11px] text-zinc-500">
+                                Verify UTR against the payment receipt before approval.
+                              </p>
+                              <input
+                                value={policyRejectReasons[p._id] || ""}
+                                onChange={(event) =>
+                                  setPolicyRejectReasons((current) => ({
+                                    ...current,
+                                    [p._id]: event.target.value
+                                  }))
+                                }
+                                placeholder="Rejection reason"
+                                aria-label={`Rejection reason for ${p.userId?.name || "rider"}`}
+                                className="input-premium w-full py-1.5 text-xs"
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  disabled={policyActionId === p._id}
+                                  onClick={() => handlePolicyPaymentDecision(p._id, "approved")}
+                                  className="btn-emerald flex-1 justify-center px-2 py-1.5 text-xs"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={policyActionId === p._id}
+                                  onClick={() => handlePolicyPaymentDecision(p._id, "rejected")}
+                                  className="btn-secondary flex-1 justify-center px-2 py-1.5 text-xs"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Reject
+                                </button>
+                              </div>
+                            </div>
+                            ) : p.paymentRejectionReason ? (
+                            <span className="text-xs text-rose-600 dark:text-rose-300">{p.paymentRejectionReason}</span>
+                            ) : (
+                            <span className="text-xs text-zinc-400">—</span>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -1652,8 +1795,7 @@ const AdminDashboard = () => {
         {activeTab === "audit" && (
           <div className="card-premium overflow-hidden">
             <div className="border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
-              <h2 className="text-base font-bold text-zinc-950 dark:text-white">Immutable Admin Audit Log</h2>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400">History of all admin actions.</p>
+              <h2 className="text-base font-bold text-zinc-950 dark:text-white">Audit log</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -1728,21 +1870,19 @@ const AdminDashboard = () => {
   );
 };
 
-const StatCard = ({ label, value, sub, icon: Icon }) => (
+const StatCard = ({ label, value, icon: Icon }) => (
   <div className="card-premium p-4">
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">{label}</span>
       {Icon && <Icon className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
     </div>
     <p className="tabular-nums mt-2 text-2xl font-bold text-zinc-950 dark:text-white">{value}</p>
-    {sub && <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{sub}</p>}
   </div>
 );
 
-const ChartCard = ({ title, subtitle, children }) => (
+const ChartCard = ({ title, children }) => (
   <div className="card-premium p-5">
     <h3 className="text-sm font-bold text-zinc-950 dark:text-white">{title}</h3>
-    {subtitle && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
     <div className="mt-4">{children}</div>
   </div>
 );

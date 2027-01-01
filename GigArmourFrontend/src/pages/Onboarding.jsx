@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { ArrowRight, Camera, LocateFixed, MapPin } from "lucide-react";
 
@@ -20,6 +20,7 @@ const Onboarding = () => {
   const [formData, setFormData] = useState({
     name: "",
     phone: "",
+    upiId: "",
     city: "",
     pincode: "",
     platform: "",
@@ -51,7 +52,11 @@ const Onboarding = () => {
       .get("/policies/meta")
       .then((res) => {
         setPlatformOptions(res.data?.platforms || []);
-        setCityOptions(res.data?.cities || []);
+        setCityOptions(
+          (res.data?.cities || []).map((city) =>
+            typeof city === "string" ? city : city.name
+          )
+        );
       })
       .catch((err) => {
         console.error("[Onboarding] Failed to load metadata:", err.message);
@@ -125,8 +130,7 @@ const Onboarding = () => {
   }, [isSignedIn, isOnboarded, isAdmin, navigate]);
 
   if (!isSignedIn) {
-    navigate("/login", { replace: true });
-    return null;
+    return <Navigate to="/login" replace />;
   }
 
   const handlePhotoChange = async (event) => {
@@ -148,6 +152,9 @@ const Onboarding = () => {
       newErrors.name = "Full name is required";
     }
     if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
+    if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(formData.upiId.trim())) {
+      newErrors.upiId = "Enter a valid UPI ID";
+    }
     if (!formData.city.trim()) newErrors.city = "City is required";
     if (!formData.pincode.trim()) newErrors.pincode = "Pincode is required";
     if (
@@ -198,6 +205,7 @@ const Onboarding = () => {
         name: formData.name.trim(),
         ...(avatarPreview?.startsWith("data:image/") ? { avatarUrl: avatarPreview } : {}),
         phone: formData.phone.trim(),
+        upiId: formData.upiId.trim(),
         city: formData.city.trim(),
         pincode: formData.pincode.trim(),
         platform: formData.platform,
@@ -354,6 +362,26 @@ const Onboarding = () => {
                 {errors.phone && (
                   <p className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
                     {errors.phone}
+                  </p>
+                )}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                  UPI ID
+                </label>
+                <input
+                  name="upiId"
+                  type="text"
+                  autoComplete="off"
+                  value={formData.upiId}
+                  onChange={handleChange}
+                  className={`${errorInputClass(errors.upiId)} font-mono`}
+                  placeholder="name@upi"
+                />
+                {errors.upiId && (
+                  <p className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {errors.upiId}
                   </p>
                 )}
               </div>

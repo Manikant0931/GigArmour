@@ -17,7 +17,7 @@ const mockClerkSignOut = vi.fn().mockResolvedValue(undefined);
 vi.mock("@clerk/react", () => ({
   useAuth: () => ({
     isLoaded: true,
-    isSignedIn: false,
+    isSignedIn: true,
     sessionId: null,
     getToken: vi.fn().mockResolvedValue(null),
     signOut: mockClerkSignOut

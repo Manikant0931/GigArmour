@@ -8,7 +8,7 @@ import BrandLogo from "./BrandLogo";
 import ThemeToggle from "./ThemeToggle";
 
 const navLinkClass = ({ isActive }) =>
-  `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors duration-150 ${
+  `shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg text-sm font-medium transition-colors duration-150 ${
     isActive
       ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950"
       : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
@@ -31,7 +31,7 @@ const Navbar = () => {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur-sm dark:border-zinc-800 dark:bg-[#0b0c0e]/95">
+    <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur-sm dark:border-white/[0.07] dark:bg-[#09090b]/85 dark:shadow-[0_1px_0_rgba(255,255,255,0.025)] dark:backdrop-blur-xl">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-4 px-5 sm:px-6">
         <div className="flex items-center gap-6">
           <NavLink to={isAdmin ? "/admin" : "/"} className="flex shrink-0 items-center">
@@ -97,7 +97,7 @@ const Navbar = () => {
 
       {/* Compact mobile navigation row */}
       {isSignedIn && !isAdmin && (
-        <nav className="flex items-center gap-1 overflow-x-auto border-t border-zinc-100 px-4 py-2 dark:border-zinc-800 md:hidden">
+        <nav className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-zinc-100 px-4 py-2 dark:border-zinc-800 md:hidden">
           <NavLink to="/dashboard" className={navLinkClass}>
             Dashboard
           </NavLink>

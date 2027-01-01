@@ -45,10 +45,11 @@ const AppealDrawer = ({ claim, onClose, onSubmit }) => {
   };
 
   const claimAmount = claim?.claimAmount || claim?.payoutAmount || 0;
-  const rejectionReason =
+  const reviewNote =
     claim?.fundApproval?.adminNote ||
     claim?.appeal?.adminNote ||
-    "Claim was rejected during review.";
+    "Additional review is required for this claim.";
+  const claimStatus = claim?.status === "held" ? "Held" : "Rejected";
 
   return (
     <div
@@ -68,10 +69,10 @@ const AppealDrawer = ({ claim, onClose, onSubmit }) => {
             </span>
             <div>
               <h2 className="font-display text-lg font-bold text-zinc-950 dark:text-white">
-                Appeal Decision
+                Appeal Claim
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Share context on why this claim should be reconsidered.
+                Add context for admin review.
               </p>
             </div>
           </div>
@@ -107,15 +108,15 @@ const AppealDrawer = ({ claim, onClose, onSubmit }) => {
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Status
                 </p>
-                <p className="mt-1 font-semibold text-rose-600 dark:text-rose-400">Rejected</p>
+                <p className="mt-1 font-semibold text-rose-600 dark:text-rose-400">{claimStatus}</p>
               </div>
             </div>
             <div className="mt-3 border-t border-zinc-200/70 pt-3 dark:border-white/10">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                Rejection Reason
+                Review Note
               </p>
               <p className="mt-1 text-xs italic text-zinc-600 dark:text-zinc-300">
-                &ldquo;{rejectionReason}&rdquo;
+                &ldquo;{reviewNote}&rdquo;
               </p>
             </div>
           </div>

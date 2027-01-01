@@ -218,6 +218,53 @@ const evaluateNetworkLayer = async (claim, user) => {
 /* Layer 4 — Admin Manual Review (scored externally, no auto points)  */
 /* ------------------------------------------------------------------ */
 /* Layer 4 does not auto-add points; it is the human override path.   */
+const evaluateCrossCheckLayer = async (claim, user) => {
+  const signals = [];
+  let score = 0;
+  const upiId = user.upiId?.trim().toLowerCase();
+  if (upiId) {
+    const sharedUsers = await User.countDocuments({
+      upiId: { $regex: `^${upiId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options:"i" },
+      _id: { $ne: user._id }
+    });
+    if (sharedUsers > 0) {
+      signals.push({
+        code:"SHARED_UPI_IDENTIFIER",
+        layer:"cross_check",
+        severity:"high",
+        points:20,
+        detail:`UPI ID is shared by ${sharedUsers} other account(s)`
+      });
+      score += 20;
+    }
+  }
+  if (user.lastLoginIp) {
+    const sharedIpUsers = await User.countDocuments({
+      lastLoginIp: user.lastLoginIp,
+      _id: { $ne: user._id }
+    });
+    if (sharedIpUsers > 0) {
+      signals.push({
+        code:"SHARED_LOGIN_IP",
+        layer:"cross_check",
+        severity:"medium",
+        points:10,
+        detail:`Login IP is shared by ${sharedIpUsers} other account(s)`
+      });
+      score += 10;
+    }
+  }
+  if (process.env.USE_MOCK_EXTERNAL_APIS === "true") {
+    signals.push({
+      code:"MOCK_WEATHER_CROSS_CHECK",
+      layer:"cross_check",
+      severity:"low",
+      points:0,
+      detail:"Third-party values are simulated; live corroboration unavailable"
+    });
+  }
+  return { score:Math.min(score, LAYER_CAPS.crossCheck), signals };
+};
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -227,31 +274,44 @@ const evaluateClaimFraud = async (claim, user, context = {}) => {
   const now = new Date();
 
   // Run all three automated layers
-  const [gpsResult, behavioralResult, networkResult] = await Promise.all([
+  const [gpsResult, behavioralResult, networkResult, crossCheckResult] = await Promise.all([
     evaluateGpsLayer(claim, user),
     evaluateBehavioralLayer(claim, user),
-    evaluateNetworkLayer(claim, user)
+    evaluateNetworkLayer(claim, user),
+    evaluateCrossCheckLayer(claim, user)
   ]);
 
   const layerScores = {
     gps: gpsResult.score,
     behavioral: behavioralResult.score,
-    network: networkResult.score
+    network: networkResult.score,
+    crossCheck: crossCheckResult.score
   };
 
   const allSignals = [
     ...gpsResult.signals,
     ...behavioralResult.signals,
-    ...networkResult.signals
+    ...networkResult.signals,
+    ...crossCheckResult.signals
   ];
 
-  const rawScore = layerScores.gps + layerScores.behavioral + layerScores.network;
+  const rawScore =
+    layerScores.gps +
+    layerScores.behavioral +
+    layerScores.network +
+    layerScores.crossCheck;
   const fraudRiskScore = Math.min(100, Math.max(0, Math.round(rawScore)));
   const bandKey = getBandForScore(fraudRiskScore);
   const payoutRule = PAYOUT_RULES[bandKey];
 
   // Build human-readable fraud flags
   const fraudFlags = allSignals.map((s) => s.code);
+  const riskBreakdown = allSignals.map((signal) => ({
+    ruleName: signal.code,
+    layer: signal.layer,
+    weight: signal.points,
+    explanation: signal.detail
+  }));
 
   const totalAmount = claim.claimAmount || claim.payoutAmount || 0;
 
@@ -264,12 +324,21 @@ const evaluateClaimFraud = async (claim, user, context = {}) => {
     signals: allSignals,
     evaluatedAt: now
   };
+  claim.riskBreakdown = riskBreakdown;
   claim.status = payoutRule.status;
+  claim.reviewDueAt =
+    bandKey === "under_review" ? new Date(now.getTime() + 48 * 60 * 60 * 1000) : null;
   claim.fraudRecommendation = payoutRule.recommendation;
   claim.paymentStatus = "awaiting_approval";
   claim.payoutBreakdown = {
     totalAmount,
-    paidAmount: 0
+    paidAmount: 0,
+    ...(bandKey === "moderate" ? {
+      instantAmount: Math.round(totalAmount * 0.7),
+      pendingAmount: Math.round(totalAmount * 0.3),
+      pendingForHours: 24,
+      pendingReleaseAt: new Date(now.getTime() + 24 * 60 * 60 * 1000)
+    } : {})
   };
 
   // Append status history entry
@@ -307,6 +376,7 @@ module.exports = {
   evaluateGpsLayer,
   evaluateBehavioralLayer,
   evaluateNetworkLayer,
+  evaluateCrossCheckLayer,
   LAYER_CAPS,
   NETWORK_THRESHOLDS,
   BEHAVIORAL_THRESHOLDS,

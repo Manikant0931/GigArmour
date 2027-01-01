@@ -28,7 +28,6 @@ const seedPolicyPlans = async () => {
       results.push(result);
     }
 
-    console.log(`[Migration] ✓ ${results.length} policy plans upserted`);
     return results;
   } catch (error) {
     console.error("[Migration] ❌ Error seeding policy plans:", error.message);

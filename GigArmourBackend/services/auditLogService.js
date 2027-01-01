@@ -49,7 +49,7 @@ const logAdminAction = async ({
       ipAddress
     });
 
-    console.log(
+    console.info(
       `[AuditLog] ${action} by ${adminEmail} (${adminId}) on ${targetType}:${targetId}`
     );
 

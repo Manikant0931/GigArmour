@@ -17,6 +17,7 @@ const {
   rotateRefreshSession,
   evaluateSessionValidity
 } = require("../services/sessionService");
+const { CITIES, getCityByName, isLocationInsideCity } = require("../config/cities");
 
 /**
  * Lightweight in-memory mock backing Session & User models so tests never touch production MongoDB.
@@ -339,5 +340,21 @@ describe("Role-based Session Lifecycle", () => {
         }),
       (err) => err.code === "SESSION_IDLE_TIMEOUT" && err.statusCode === 401
     );
+  });
+
+  it("defines exactly 24 canonical cities across low, medium, and high tiers", () => {
+    assert.equal(CITIES.length, 24);
+    assert.equal(CITIES.filter((city) => city.riskTier === "low").length, 8);
+    assert.equal(CITIES.filter((city) => city.riskTier === "medium").length, 8);
+    assert.equal(CITIES.filter((city) => city.riskTier === "high").length, 8);
+    assert.equal(getCityByName("Mumbai").weeklyPremiumInr, 70);
+    assert.equal(getCityByName("Pune").weeklyPremiumInr, 40);
+    assert.equal(getCityByName("Mysuru").weeklyPremiumInr, 20);
+  });
+
+  it("enforces canonical city geofences", () => {
+    assert.equal(isLocationInsideCity("Mumbai", 19.0760, 72.8777), true);
+    assert.equal(isLocationInsideCity("Mumbai", 28.6139, 77.2090), false);
+    assert.equal(isLocationInsideCity("Unknown City", 19.0760, 72.8777), false);
   });
 });
