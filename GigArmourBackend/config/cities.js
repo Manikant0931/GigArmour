@@ -25,8 +25,47 @@ const CITIES = [
   { cityId:"mysuru",name:"Mysuru",state:"Karnataka",coordinates:{lat:12.2958,lng:76.6394},geofenceRadiusKm:25,riskTier:"low",weeklyPremiumInr:20,primaryHazards:["extreme_heat","heavy_rain","low_visibility"] }
 ];
 
+const CITY_ALIASES = {
+  "new delhi": "Delhi",
+  "nct of delhi": "Delhi",
+  "delhi ncr": "Delhi",
+  "central delhi": "Delhi",
+  "south delhi": "Delhi",
+  "north delhi": "Delhi",
+  "east delhi": "Delhi",
+  "west delhi": "Delhi",
+  "old delhi": "Delhi",
+  "bombay": "Mumbai",
+  "greater mumbai": "Mumbai",
+  "mumbai city": "Mumbai",
+  "mumbai suburban": "Mumbai",
+  "calcutta": "Kolkata",
+  "madras": "Chennai",
+  "gurgaon": "Gurugram",
+  "bangalore": "Bengaluru",
+  "bengaluru urban": "Bengaluru",
+  "bangalore urban": "Bengaluru",
+  "poona": "Pune",
+  "cochin": "Kochi",
+  "ernakulam": "Kochi",
+  "baroda": "Vadodara",
+  "vizag": "Visakhapatnam",
+  "trivandrum": "Thiruvananthapuram",
+  "mysore": "Mysuru"
+};
+
+const normalizeCityKey = (name) => String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
 const byName = new Map(CITIES.map((city) => [city.name.toLowerCase(), city]));
-const getCityByName = (name) => byName.get(String(name || "").trim().toLowerCase()) || null;
+const getCityByName = (name) => {
+  const key = normalizeCityKey(name);
+  if (!key) return null;
+  const direct = byName.get(key);
+  if (direct) return direct;
+  const aliased = CITY_ALIASES[key];
+  return aliased ? byName.get(aliased.toLowerCase()) || null : null;
+};
+const isValidCoords = (lat, lng) =>
+  Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 const haversineKm = (a, b) => {
   const toRad = (n) => n * Math.PI / 180;
   const dLat = toRad(b.lat - a.lat);
@@ -36,10 +75,66 @@ const haversineKm = (a, b) => {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
   return 6371 * 2 * Math.asin(Math.sqrt(h));
 };
+const findNearestCity = (lat, lng) => {
+  if (!isValidCoords(lat, lng)) return null;
+  let nearest = null;
+  for (const city of CITIES) {
+    const distanceKm = haversineKm(city.coordinates, { lat, lng });
+    if (!nearest || distanceKm < nearest.distanceKm) {
+      nearest = { city, distanceKm };
+    }
+  }
+  return nearest;
+};
+const findCityContainingLocation = (lat, lng) => {
+  const nearest = findNearestCity(lat, lng);
+  if (!nearest) return null;
+  return nearest.distanceKm <= nearest.city.geofenceRadiusKm ? nearest : null;
+};
 const isLocationInsideCity = (cityName, lat, lng) => {
   const city = getCityByName(cityName);
-  if (!city || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (!city || !isValidCoords(lat, lng)) return false;
   return haversineKm({ lat: city.coordinates.lat, lng: city.coordinates.lng }, { lat, lng }) <= city.geofenceRadiusKm;
 };
+const formatDistanceKm = (distanceKm, radiusKm = 0) =>
+  distanceKm < radiusKm + 1 ? `${Math.round(distanceKm * 10) / 10} km` : `${Math.round(distanceKm)} km`;
+const formatUnsupportedCityMessage = (cityName, lat, lng) => {
+  const label = String(cityName || "").trim();
+  const base = label
+    ? `"${label}" is not one of the ${CITIES.length} supported cities.`
+    : `City is required. Choose one of the ${CITIES.length} supported cities.`;
+  const nearest = findNearestCity(lat, lng);
+  if (!nearest) {
+    return `${base} Select a supported city from your profile or re-detect your location.`;
+  }
+  if (nearest.distanceKm <= nearest.city.geofenceRadiusKm) {
+    return `"${label}" is not a supported city name, though your GPS is inside ${nearest.city.name}'s ${nearest.city.geofenceRadiusKm} km coverage area (${formatDistanceKm(nearest.distanceKm, nearest.city.geofenceRadiusKm)} from center). Select ${nearest.city.name} or tap Re-detect location.`;
+  }
+  return `${base} Nearest supported city is ${nearest.city.name} (${formatDistanceKm(nearest.distanceKm)} away).`;
+};
+const formatOutsideGeofenceMessage = (cityOrName, lat, lng) => {
+  const city = typeof cityOrName === "string" ? getCityByName(cityOrName) : cityOrName;
+  if (!city) return formatUnsupportedCityMessage(cityOrName, lat, lng);
+  if (!isValidCoords(lat, lng)) {
+    return `Valid GPS coordinates are required to verify you are within ${city.geofenceRadiusKm} km of ${city.name}.`;
+  }
+  const distanceKm = haversineKm(city.coordinates, { lat, lng });
+  const containing = findCityContainingLocation(lat, lng);
+  const base = `Your location is ${formatDistanceKm(distanceKm, city.geofenceRadiusKm)} from ${city.name}, outside its ${city.geofenceRadiusKm} km coverage radius.`;
+  if (containing && containing.city.cityId !== city.cityId) {
+    return `${base} You appear to be inside ${containing.city.name}'s coverage area.`;
+  }
+  return base;
+};
 
-module.exports = { CITIES, getCityByName, isLocationInsideCity, haversineKm };
+module.exports = {
+  CITIES,
+  CITY_ALIASES,
+  getCityByName,
+  isLocationInsideCity,
+  haversineKm,
+  findNearestCity,
+  findCityContainingLocation,
+  formatUnsupportedCityMessage,
+  formatOutsideGeofenceMessage
+};

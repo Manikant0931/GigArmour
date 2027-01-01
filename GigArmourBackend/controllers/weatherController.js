@@ -3,7 +3,7 @@ const weatherService = require("../services/weatherService");
 const triggerEngine = require("../services/triggerEngine");
 const Policy = require("../models/Policy");
 const { logAdminAction } = require("../services/auditLogService");
-const { CITIES } = require("../config/cities");
+const { CITIES, getCityByName, formatUnsupportedCityMessage } = require("../config/cities");
 
 const weatherController = {
   getWeatherSnapshot: async (req, res) => {
@@ -52,19 +52,35 @@ const weatherController = {
         return res.status(403).json({ message: "Admin access required" });
       }
 
-      const { city, condition, value } = req.body;
-      if (!city || !condition || value === undefined) {
-        return res.status(400).json({ 
-          message: "city, condition, value required",
-          example: {
-            city: "Mumbai",
-            condition: "heavy_rain",
-            value: 120
-          }
+      const { city, condition, value } = req.body || {};
+      const cleanCity = String(city || "").trim();
+      if (!cleanCity) {
+        return res.status(400).json({
+          message: "City is required for weather simulation",
+          example: { city: "Mumbai", condition: "heavy_rain", value: 120 }
+        });
+      }
+      const canonicalCity = getCityByName(cleanCity);
+      if (!canonicalCity) {
+        return res.status(400).json({
+          message: formatUnsupportedCityMessage(cleanCity),
+          code: "CITY_NOT_SUPPORTED"
+        });
+      }
+      if (!condition || !String(condition).trim()) {
+        return res.status(400).json({
+          message: "Condition is required for weather simulation",
+          example: { city: canonicalCity.name, condition: "heavy_rain", value: 120 }
+        });
+      }
+      if (value === undefined || value === null || String(value).trim() === "" || !Number.isFinite(Number(value))) {
+        return res.status(400).json({
+          message: "A numeric trigger value is required for weather simulation",
+          example: { city: canonicalCity.name, condition, value: 120 }
         });
       }
 
-      const summary = await weatherService.simulateWeatherEvent(city, condition, Number(value));
+      const summary = await weatherService.simulateWeatherEvent(canonicalCity.name, condition, Number(value));
       
       // FIX #4: Return detailed response with diagnostics
       const response = {

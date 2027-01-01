@@ -9,7 +9,13 @@ const premiumEngine = require("../services/premiumEngine");
 const { activatePaidPolicy } = require("../services/policyActivationService");
 const { getDefaultPlanKey, SILVER_TRIGGERS } = require("../config/policyPlans");
 const { FRAUD_LAYERS, LAYER_CAPS } = require("../config/fraudConfig");
-const { CITIES, getCityByName, isLocationInsideCity } = require("../config/cities");
+const {
+  CITIES,
+  getCityByName,
+  isLocationInsideCity,
+  formatUnsupportedCityMessage,
+  formatOutsideGeofenceMessage
+} = require("../config/cities");
 const { logAdminAction } = require("../services/auditLogService");
 
 let razorpayClient = null;
@@ -115,13 +121,13 @@ const policyController = {
     try {
       const user = req.user;
       if (!user) {
-        return res.status(401).json({ message: "Unauthorized" });
+        return res.status(401).json({ message: "Authentication required to purchase a policy" });
       }
 
       const rzp = getRazorpayClient();
       if (!rzp) {
         return res.status(503).json({
-          message: "Razorpay is not configured on the server"
+          message: "Online payment is unavailable because Razorpay is not configured on the server"
         });
       }
 
@@ -134,36 +140,119 @@ const policyController = {
         lat,
         lon,
         plan: planKey
-      } = req.body;
+      } = req.body || {};
 
-      const canonicalCity = getCityByName(city);
+      const cleanPlanKey = String(planKey || "").trim().toLowerCase();
+      if (!cleanPlanKey) {
+        return res.status(400).json({
+          message: "Select a policy plan before payment",
+          code: "PLAN_REQUIRED"
+        });
+      }
+
+      const cleanCity = String(city || "").trim();
+      if (!cleanCity) {
+        return res.status(400).json({
+          message: "City is required before payment. Tap Detect location to auto-fill your city.",
+          code: "CITY_REQUIRED"
+        });
+      }
+
+      const hasLatLon =
+        lat !== undefined && lat !== null && String(lat).trim() !== "" &&
+        lon !== undefined && lon !== null && String(lon).trim() !== "";
+      const latNum = Number(lat);
+      const lonNum = Number(lon);
+      const hasFiniteCoords = hasLatLon && Number.isFinite(latNum) && Number.isFinite(lonNum);
+      const hasValidCoords = hasFiniteCoords && latNum >= -90 && latNum <= 90 && lonNum >= -180 && lonNum <= 180;
+
+      const canonicalCity = getCityByName(cleanCity);
+      if (!canonicalCity) {
+        return res.status(400).json({
+          message: formatUnsupportedCityMessage(
+            cleanCity,
+            hasValidCoords ? latNum : undefined,
+            hasValidCoords ? lonNum : undefined
+          ),
+          code: "CITY_NOT_SUPPORTED"
+        });
+      }
+
+      const cleanPincode = String(pincode || "").trim();
+      if (!cleanPincode) {
+        return res.status(400).json({
+          message: "Pincode is required before payment",
+          code: "PINCODE_REQUIRED"
+        });
+      }
+
+      const validPlatforms = User.schema.path("platform")?.enumValues || [];
+      const cleanPlatform = String(platform || "").trim();
+      if (!cleanPlatform) {
+        return res.status(400).json({
+          message: "Select your delivery platform before payment",
+          code: "PLATFORM_REQUIRED"
+        });
+      }
+      if (validPlatforms.length > 0 && !validPlatforms.includes(cleanPlatform)) {
+        return res.status(400).json({
+          message: `"${cleanPlatform}" is not a supported delivery platform. Choose one of: ${validPlatforms.join(", ")}.`,
+          code: "INVALID_PLATFORM"
+        });
+      }
+
       if (
-        !canonicalCity ||
-        !pincode ||
-        !platform ||
         averageDailyDeliveries === undefined ||
-        workHoursPerDay === undefined ||
-        !planKey
+        averageDailyDeliveries === null ||
+        String(averageDailyDeliveries).trim() === ""
       ) {
         return res.status(400).json({
-          message: "Complete all rider & plan details before payment"
+          message: "Enter your average daily deliveries before payment",
+          code: "DAILY_DELIVERIES_REQUIRED"
         });
       }
-
-      if (lat === undefined || lon === undefined || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
-        return res.status(400).json({ message: "Automatic location detection required" });
-      }
-      if (!isLocationInsideCity(canonicalCity.name, Number(lat), Number(lon))) {
-        return res.status(400).json({
-          message: `Location is outside the ${canonicalCity.geofenceRadiusKm} km geofence for ${canonicalCity.name}`
-        });
-      }
-
       const deliveriesNum = Number(averageDailyDeliveries);
-      const hoursNum = Number(workHoursPerDay);
-      if (!Number.isFinite(deliveriesNum) || deliveriesNum <= 0 || !Number.isFinite(hoursNum) || hoursNum <= 0) {
+      if (!Number.isFinite(deliveriesNum) || deliveriesNum <= 0) {
         return res.status(400).json({
-          message: "Daily deliveries and work hours must be positive numbers"
+          message: "Average daily deliveries must be greater than 0",
+          code: "INVALID_DAILY_DELIVERIES"
+        });
+      }
+
+      if (
+        workHoursPerDay === undefined ||
+        workHoursPerDay === null ||
+        String(workHoursPerDay).trim() === ""
+      ) {
+        return res.status(400).json({
+          message: "Enter your daily work hours before payment",
+          code: "WORK_HOURS_REQUIRED"
+        });
+      }
+      const hoursNum = Number(workHoursPerDay);
+      if (!Number.isFinite(hoursNum) || hoursNum <= 0 || hoursNum > 24) {
+        return res.status(400).json({
+          message: "Work hours per day must be greater than 0 and at most 24",
+          code: "INVALID_WORK_HOURS"
+        });
+      }
+
+      if (!hasFiniteCoords) {
+        return res.status(400).json({
+          message: "GPS coordinates are required before payment. Tap Detect location to verify your city.",
+          code: "LOCATION_REQUIRED"
+        });
+      }
+      if (!hasValidCoords) {
+        return res.status(400).json({
+          message: "Detected GPS coordinates are invalid. Tap Re-detect location and try again.",
+          code: "INVALID_LOCATION"
+        });
+      }
+      if (!isLocationInsideCity(canonicalCity.name, latNum, lonNum)) {
+        return res.status(400).json({
+          message: formatOutsideGeofenceMessage(canonicalCity, latNum, lonNum),
+          code: "OUTSIDE_CITY_GEOFENCE"
         });
       }
 
@@ -172,7 +261,8 @@ const policyController = {
 
       if (existingActive) {
         return res.status(400).json({
-          message: "You already have an active policy this week"
+          message: "You already have an active policy this week",
+          code: "ACTIVE_POLICY_EXISTS"
         });
       }
 
@@ -183,28 +273,32 @@ const policyController = {
       });
       if (pendingManualPolicy) {
         return res.status(409).json({
-          message: "A manual UPI payment is already awaiting verification"
+          message: "A manual UPI payment is already awaiting verification",
+          code: "MANUAL_PAYMENT_PENDING"
+        });
+      }
+
+      const selectedPlan = await PolicyPlan.findOne({
+        name: cleanPlanKey,
+        isActive: true
+      });
+      if (!selectedPlan) {
+        return res.status(400).json({
+          message: `Plan "${cleanPlanKey}" is invalid or currently unavailable`,
+          code: "INVALID_PLAN"
         });
       }
 
       await User.findByIdAndUpdate(user._id, {
         $set: {
           city: canonicalCity.name,
-          pincode,
-          platform,
-          averageDailyDeliveries: Number(averageDailyDeliveries),
-          workHoursPerDay: Number(workHoursPerDay),
-          location: { lat: Number(lat), lon: Number(lon) }
+          pincode: cleanPincode,
+          platform: cleanPlatform,
+          averageDailyDeliveries: deliveriesNum,
+          workHoursPerDay: hoursNum,
+          location: { lat: latNum, lon: lonNum }
         }
       });
-
-      const selectedPlan = await PolicyPlan.findOne({
-        name: String(planKey).toLowerCase(),
-        isActive: true
-      });
-      if (!selectedPlan) {
-        return res.status(400).json({ message: "Invalid plan selection" });
-      }
 
       const riskProfile = await premiumEngine.calculateRiskProfile(user._id);
       const quote = await premiumEngine.calculatePremiumQuote(riskProfile, selectedPlan.name);
@@ -218,8 +312,8 @@ const policyController = {
         notes: {
           userId: String(user._id),
           plan: selectedPlan.name,
-          city,
-          pincode
+          city: canonicalCity.name,
+          pincode: cleanPincode
         }
       });
 
@@ -265,8 +359,15 @@ const policyController = {
         razorpay_signature
       } = req.body || {};
 
-      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-        return res.status(400).json({ message: "Missing Razorpay payment confirmation fields" });
+      const missingFields = [];
+      if (!razorpay_order_id) missingFields.push("razorpay_order_id");
+      if (!razorpay_payment_id) missingFields.push("razorpay_payment_id");
+      if (!razorpay_signature) missingFields.push("razorpay_signature");
+      if (missingFields.length > 0) {
+        return res.status(400).json({
+          message: `Missing Razorpay payment confirmation field(s): ${missingFields.join(", ")}`,
+          code: "MISSING_PAYMENT_FIELDS"
+        });
       }
 
       // Verify HMAC SHA256 signature using timing-safe comparison
@@ -276,6 +377,7 @@ const policyController = {
         .digest("hex");
 
       const sigValid =
+        typeof razorpay_signature === "string" &&
         /^[a-f0-9]+$/i.test(razorpay_signature) &&
         razorpay_signature.length === expected.length &&
         crypto.timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(razorpay_signature, "hex"));
@@ -314,9 +416,26 @@ const policyController = {
     } catch (error) {
       console.error("[PolicyController] verifyPayment error:", error.message);
       if (error.code === 11000) {
+        if (error.keyPattern?.razorpayOrderId || error.keyPattern?.razorpayPaymentId || error.keyPattern?.idempotencyKey) {
+          return res.status(409).json({
+            message: "This payment has already been processed",
+            code: "PAYMENT_ALREADY_PROCESSED"
+          });
+        }
         return res.status(400).json({
-          message: "You already have an active policy this week"
+          message: "You already have an active policy this week",
+          code: "ACTIVE_POLICY_EXISTS"
         });
+      }
+      const knownMessages = [
+        "Payment does not match a captured Razorpay order",
+        "Payment order user was not found",
+        "Payment order does not belong to this user",
+        "Payment amount does not match the policy premium",
+        "You already have an active policy this week"
+      ];
+      if (knownMessages.includes(error.message)) {
+        return res.status(400).json({ message: error.message });
       }
       return res.status(500).json({ message: "Unable to verify payment" });
     }
@@ -406,27 +525,75 @@ const policyController = {
         });
       }
 
-      const planKey = String(req.body?.plan || "").toLowerCase();
-      const utr = String(req.body?.utr || "").trim().toUpperCase();
+      const planKey = String(req.body?.plan || "").trim().toLowerCase();
+      if (!planKey) {
+        return res.status(400).json({
+          message: "Select a policy plan before submitting payment",
+          code: "PLAN_REQUIRED"
+        });
+      }
+
+      const rawUtr = String(req.body?.utr || "").trim();
+      if (!rawUtr) {
+        return res.status(400).json({
+          message: "Enter your UPI transaction reference (UTR)",
+          code: "UTR_REQUIRED"
+        });
+      }
+      const utr = rawUtr.toUpperCase();
       if (!/^[A-Z0-9-]{4,80}$/.test(utr)) {
-        return res.status(400).json({ message: "Enter a valid UTR / transaction reference" });
+        return res.status(400).json({
+          message: "Enter a valid UTR / transaction reference (4–80 letters, numbers, or hyphens)",
+          code: "INVALID_UTR"
+        });
       }
 
       const selectedPlan = await PolicyPlan.findOne({ name: planKey, isActive: true });
       if (!selectedPlan) {
-        return res.status(400).json({ message: "Invalid plan selection" });
-      }
-      const canonicalCity = getCityByName(user.city);
-      if (!canonicalCity) {
-        return res.status(400).json({ message: "Select a supported city before payment" });
-      }
-      if (
-        user.location?.lat == null ||
-        user.location?.lon == null ||
-        !isLocationInsideCity(canonicalCity.name, Number(user.location.lat), Number(user.location.lon))
-      ) {
         return res.status(400).json({
-          message: `Your saved location must be within ${canonicalCity.geofenceRadiusKm} km of ${canonicalCity.name}`
+          message: `Plan "${planKey}" is invalid or currently unavailable`,
+          code: "INVALID_PLAN"
+        });
+      }
+
+      const hasLatLon = user.location?.lat != null && user.location?.lon != null;
+      const latNum = Number(user.location?.lat);
+      const lonNum = Number(user.location?.lon);
+      const hasValidCoords =
+        hasLatLon &&
+        Number.isFinite(latNum) &&
+        Number.isFinite(lonNum) &&
+        latNum >= -90 && latNum <= 90 &&
+        lonNum >= -180 && lonNum <= 180;
+
+      const userCity = String(user.city || "").trim();
+      if (!userCity) {
+        return res.status(400).json({
+          message: "Set your city in your profile before submitting payment",
+          code: "CITY_REQUIRED"
+        });
+      }
+      const canonicalCity = getCityByName(userCity);
+      if (!canonicalCity) {
+        return res.status(400).json({
+          message: formatUnsupportedCityMessage(
+            userCity,
+            hasValidCoords ? latNum : undefined,
+            hasValidCoords ? lonNum : undefined
+          ),
+          code: "CITY_NOT_SUPPORTED"
+        });
+      }
+      if (!hasValidCoords) {
+        return res.status(400).json({
+          message: `Detect and save your GPS location in your profile to verify you are within ${canonicalCity.geofenceRadiusKm} km of ${canonicalCity.name}`,
+          code: "LOCATION_REQUIRED"
+        });
+      }
+      if (!isLocationInsideCity(canonicalCity.name, latNum, lonNum)) {
+        return res.status(400).json({
+          message: formatOutsideGeofenceMessage(canonicalCity, latNum, lonNum),
+          code: "OUTSIDE_CITY_GEOFENCE"
         });
       }
 
@@ -489,10 +656,22 @@ const policyController = {
     } catch (error) {
       console.error("[PolicyController] submitManualPayment error:", error.message);
       if (error.code === 11000) {
-        if (error.keyPattern?.manualUtr) {
-          return res.status(409).json({ message: "This transaction reference has already been used" });
+        if (error.keyPattern?.manualUtr || error.keyPattern?.idempotencyKey) {
+          return res.status(409).json({
+            message: "This transaction reference has already been used",
+            code: "DUPLICATE_UTR"
+          });
         }
-        return res.status(409).json({ message: "A manual payment is already awaiting review" });
+        if (error.keyPattern?.weekStartDate) {
+          return res.status(409).json({
+            message: "You already have a policy starting in this period",
+            code: "ACTIVE_POLICY_EXISTS"
+          });
+        }
+        return res.status(409).json({
+          message: "A manual payment is already awaiting review",
+          code: "MANUAL_PAYMENT_PENDING"
+        });
       }
       return res.status(500).json({ message: "Unable to submit manual payment" });
     }
@@ -617,18 +796,25 @@ const policyController = {
 
   estimatePremium: async (req, res) => {
     try {
-      const { city, plan: planKey } = req.body;
-      const targetPlanKey = String(planKey || getDefaultPlanKey()).toLowerCase();
+      const { city, plan: planKey } = req.body || {};
+      const targetPlanKey = String(planKey || getDefaultPlanKey()).trim().toLowerCase();
       const planDoc = await PolicyPlan.findOne({ name: targetPlanKey, isActive: true }).lean();
       const canonicalPlan = planDoc || premiumEngine.getPlanByKey(targetPlanKey);
 
       if (!canonicalPlan) {
-        return res.status(400).json({ message: "Invalid plan selection" });
+        return res.status(400).json({
+          message: `Plan "${targetPlanKey}" is invalid or currently unavailable`,
+          code: "INVALID_PLAN"
+        });
       }
 
-      const resolvedCity = getCityByName(city || "Mumbai");
+      const cityInput = city || "Mumbai";
+      const resolvedCity = getCityByName(cityInput);
       if (!resolvedCity) {
-        return res.status(400).json({ message: "Select a supported city" });
+        return res.status(400).json({
+          message: formatUnsupportedCityMessage(cityInput),
+          code: "CITY_NOT_SUPPORTED"
+        });
       }
       const cityRiskFactor = premiumEngine.getCityRiskFactor(resolvedCity.name);
       const riskScore = Math.round(cityRiskFactor * 100);

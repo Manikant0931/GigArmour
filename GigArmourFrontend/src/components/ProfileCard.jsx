@@ -21,7 +21,13 @@ import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 import usePolicyMeta from "../hooks/usePolicyMeta";
 import { readAndCompressImage } from "../utils/imageUpload";
-import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
+import {
+  formatAccuracy,
+  formatCityIssue,
+  getAccurateLocation,
+  resolveSupportedCity,
+  reverseGeocode
+} from "../utils/location";
 
 const getInitials = (name = "") =>
   name
@@ -276,15 +282,38 @@ const EditProfileModal = ({ profileUser, clerkUser, onClose, onSaved }) => {
       const lon = coords.longitude;
       setLocationAccuracy(coords.accuracy ?? null);
       const geo = await reverseGeocode(lat, lon).catch(() => ({ city: "", pincode: "" }));
+      const resolved = resolveSupportedCity({
+        detectedCity: geo.city,
+        lat,
+        lon,
+        cities
+      });
+      const resolvedCityName = resolved.city?.name || geo.city;
       setForm((prev) => ({
         ...prev,
         lat,
         lon,
-        city: geo.city || prev.city,
+        city: resolvedCityName || prev.city,
         pincode: geo.pincode || prev.pincode
       }));
       const accLabel = formatAccuracy(coords.accuracy);
-      toast.success(accLabel ? `Location updated (${accLabel})` : "Location updated");
+      if (cities.length > 0 && resolvedCityName && !resolved.city) {
+        const issue = formatCityIssue({
+          cityName: resolvedCityName,
+          lat,
+          lon,
+          cities
+        });
+        toast.error(issue || `"${resolvedCityName}" is not a supported city`);
+      } else {
+        toast.success(
+          resolvedCityName
+            ? `Location updated (${resolvedCityName}${accLabel ? ` · ${accLabel}` : ""})`
+            : accLabel
+              ? `Location updated (${accLabel})`
+              : "Location updated"
+        );
+      }
     } catch (err) {
       toast.error(
         err?.message?.includes("denied")

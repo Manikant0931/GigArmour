@@ -17,6 +17,9 @@ const { fingerprintRequest } = require("../utils/fraudFingerprint");
 /* ------------------------------------------------------------------ */
 /* Zod validation schemas                                             */
 /* ------------------------------------------------------------------ */
+const formatZodError = (zodError, fallback = "Invalid input") =>
+  zodError?.issues?.[0]?.message || fallback;
+
 const appealSchema = z.object({
   reason: z.string().trim().min(15, "Appeal reason must be at least 15 characters").max(500),
   evidenceNotes: z.string().trim().max(500).optional()
@@ -284,7 +287,7 @@ const claimsController = {
       const parsed = appealSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({
-          message: "Validation failed",
+          message: formatZodError(parsed.error, "Check your appeal details"),
           errors: parsed.error.flatten().fieldErrors
         });
       }
@@ -360,7 +363,7 @@ const claimsController = {
       const parsed = adminClaimsQuerySchema.safeParse(req.query);
       if (!parsed.success) {
         return res.status(400).json({
-          message: "Validation failed",
+          message: formatZodError(parsed.error, "Invalid claim filter parameters"),
           errors: parsed.error.flatten().fieldErrors
         });
       }
@@ -469,7 +472,7 @@ const claimsController = {
       const parsed = adminStatusSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({
-          message: "Validation failed",
+          message: formatZodError(parsed.error, "Check your claim review details"),
           errors: parsed.error.flatten().fieldErrors
         });
       }
@@ -479,16 +482,16 @@ const claimsController = {
         return res.status(404).json({ message: "Claim not found" });
       }
       const previousStatus = claim.status;
-      if (!["pending_approval", "under_review", "held", "provisional"].includes(claim.status)) {
-        return res.status(409).json({
-          message: `Claim in '${claim.status}' state cannot be adjudicated`,
-          code: "INVALID_FUND_APPROVAL_STATE"
-        });
-      }
       if (claim.status === "paid") {
         return res.status(409).json({
           message: "Cannot modify a paid claim",
           code: "CLAIM_ALREADY_PAID"
+        });
+      }
+      if (!["pending_approval", "under_review", "held", "provisional"].includes(claim.status)) {
+        return res.status(409).json({
+          message: `Claim in '${claim.status}' state cannot be adjudicated`,
+          code: "INVALID_FUND_APPROVAL_STATE"
         });
       }
       const isAppealResolution =
@@ -589,7 +592,7 @@ const claimsController = {
     const parsed = bulkFundApprovalSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
-        message: "Validation failed",
+        message: formatZodError(parsed.error, "Check your bulk approval details"),
         errors: parsed.error.flatten().fieldErrors
       });
     }
@@ -606,11 +609,12 @@ const claimsController = {
         failedItems.push({ claimId, reason: "Claim not found" });
         continue;
       }
-      if (
-        claim.status !== "pending_approval" ||
-        !(claim.fraudRiskScore >= 0 && claim.fraudRiskScore <= 30)
-      ) {
-        failedItems.push({ claimId, reason: "Claim is not eligible for low-risk bulk approval" });
+      if (claim.status !== "pending_approval") {
+        failedItems.push({ claimId, reason: `Claim is in '${claim.status}' state; only pending_approval claims can be bulk approved` });
+        continue;
+      }
+      if (!(claim.fraudRiskScore >= 0 && claim.fraudRiskScore <= 30)) {
+        failedItems.push({ claimId, reason: `Fraud risk score (${claim.fraudRiskScore}) exceeds the low-risk bulk approval limit of 30` });
         continue;
       }
       const now = new Date();

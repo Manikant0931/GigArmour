@@ -14,7 +14,22 @@ const {
 } = require("../services/sessionService");
 const { clerkClient, getAuth } = require("@clerk/express");
 const z = require("zod");
-const { getCityByName, isLocationInsideCity } = require("../config/cities");
+const {
+  getCityByName,
+  isLocationInsideCity,
+  formatUnsupportedCityMessage,
+  formatOutsideGeofenceMessage
+} = require("../config/cities");
+
+const formatZodError = (zodError, fallback = "Invalid input") =>
+  zodError?.issues?.[0]?.message || fallback;
+
+const FIELD_LABELS = {
+  email: "email address",
+  phone: "phone number",
+  upiId: "UPI ID",
+  clerkId: "account"
+};
 const { fingerprintRequest } = require("../utils/fraudFingerprint");
 
 const parseUserAgent = (ua = "") => {
@@ -370,7 +385,7 @@ const authController = {
       const parsed = onboardingSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({
-          message: "Validation failed",
+          message: formatZodError(parsed.error, "Check your onboarding details"),
           errors: parsed.error.flatten().fieldErrors
         });
       }
@@ -390,11 +405,14 @@ const authController = {
 
       const canonicalCity = getCityByName(city);
       if (!canonicalCity) {
-        return res.status(400).json({ message: "Select one of the 24 supported cities", code: "CITY_NOT_SUPPORTED" });
+        return res.status(400).json({
+          message: formatUnsupportedCityMessage(city, location.lat, location.lon),
+          code: "CITY_NOT_SUPPORTED"
+        });
       }
       if (!isLocationInsideCity(canonicalCity.name, location.lat, location.lon)) {
         return res.status(400).json({
-          message: `Location is outside the ${canonicalCity.geofenceRadiusKm} km geofence for ${canonicalCity.name}`,
+          message: formatOutsideGeofenceMessage(canonicalCity, location.lat, location.lon),
           code: "OUTSIDE_CITY_GEOFENCE"
         });
       }
@@ -471,8 +489,9 @@ const authController = {
       console.error("[Auth] Onboarding error:", error.message);
       if (error.code === 11000) {
         const dupField = Object.keys(error.keyPattern || {})[0] || "field";
+        const label = FIELD_LABELS[dupField] || dupField;
         return res.status(409).json({
-          message: `An account with that ${dupField} already exists`
+          message: `An account with that ${label} already exists`
         });
       }
       return res.status(500).json({ message: "Onboarding failed" });
@@ -515,7 +534,7 @@ const authController = {
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({
-          message: "Validation failed",
+          message: formatZodError(parsed.error, "Check your profile details"),
           errors: parsed.error.flatten().fieldErrors
         });
       }
@@ -524,12 +543,15 @@ const authController = {
       if (updates.city) {
         const canonicalCity = getCityByName(updates.city);
         if (!canonicalCity) {
-          return res.status(400).json({ message: "Select one of the 24 supported cities", code: "CITY_NOT_SUPPORTED" });
+          return res.status(400).json({
+            message: formatUnsupportedCityMessage(updates.city, updates.location?.lat, updates.location?.lon),
+            code: "CITY_NOT_SUPPORTED"
+          });
         }
         updates.city = canonicalCity.name;
         if (updates.location && !isLocationInsideCity(canonicalCity.name, updates.location.lat, updates.location.lon)) {
           return res.status(400).json({
-            message: `Location is outside the ${canonicalCity.geofenceRadiusKm} km geofence for ${canonicalCity.name}`,
+            message: formatOutsideGeofenceMessage(canonicalCity, updates.location.lat, updates.location.lon),
             code: "OUTSIDE_CITY_GEOFENCE"
           });
         }
@@ -572,8 +594,9 @@ const authController = {
     } catch (error) {
       if (error.code === 11000) {
         const dupField = Object.keys(error.keyPattern || {})[0] || "field";
+        const label = FIELD_LABELS[dupField] || dupField;
         return res.status(409).json({
-          message: `That ${dupField} is already linked to another account`
+          message: `That ${label} is already linked to another account`
         });
       }
       console.error("[Auth] Profile update error:", error.message);

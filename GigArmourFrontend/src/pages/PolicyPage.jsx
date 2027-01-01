@@ -25,7 +25,14 @@ import Navbar from "../components/Navbar";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import usePolicyMeta from "../hooks/usePolicyMeta";
-import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
+import {
+  findCityByName,
+  formatAccuracy,
+  formatCityIssue,
+  getAccurateLocation,
+  resolveSupportedCity,
+  reverseGeocode
+} from "../utils/location";
 import { openRazorpayCheckout } from "../utils/razorpay";
 
 const triggerIcons = {
@@ -105,8 +112,11 @@ const PolicyPage = () => {
         "";
 
       setSelectedPlanKey((prev) => prev || initialPlan);
+      const metaCities = meta.cities || [];
+      const savedCityMatch = findCityByName(meUser.city, metaCities);
+      const normalizedSavedCity = savedCityMatch ? savedCityMatch.city.name : meUser.city || "";
       setForm((prev) => ({
-        city: prev.city || meUser.city || "",
+        city: prev.city || normalizedSavedCity,
         pincode: prev.pincode || meUser.pincode || "",
         platform: prev.platform || meUser.platform || meta.platforms?.[0] || "",
         averageDailyDeliveries:
@@ -156,19 +166,37 @@ const PolicyPage = () => {
         city: "",
         pincode: ""
       }));
+      const metaCities = policyMeta?.cities || [];
+      const resolved = resolveSupportedCity({
+        detectedCity: geo.city,
+        lat: loc.latitude,
+        lon: loc.longitude,
+        cities: metaCities
+      });
+      const resolvedCityName = resolved.city?.name || geo.city;
       setForm((prev) => ({
         ...prev,
-        city: geo.city || prev.city,
+        city: resolvedCityName || prev.city,
         pincode: geo.pincode || prev.pincode
       }));
       const acc = formatAccuracy(loc.accuracy);
-      toast.success(
-        geo.city
-          ? `Detected ${geo.city}${acc ? ` (${acc})` : ""}`
-          : acc
-            ? `Location detected (${acc})`
-            : "Location detected"
-      );
+      if (metaCities.length > 0 && resolvedCityName && !resolved.city) {
+        const issue = formatCityIssue({
+          cityName: resolvedCityName,
+          lat: loc.latitude,
+          lon: loc.longitude,
+          cities: metaCities
+        });
+        toast.error(issue || `"${resolvedCityName}" is not a supported city`);
+      } else {
+        toast.success(
+          resolvedCityName
+            ? `Detected ${resolvedCityName}${acc ? ` (${acc})` : ""}`
+            : acc
+              ? `Location detected (${acc})`
+              : "Location detected"
+        );
+      }
     } catch (err) {
       toast.error(
         err?.message?.includes("denied")
@@ -186,23 +214,37 @@ const PolicyPage = () => {
       return;
     }
 
-    if (
-      !selectedPlanKey ||
-      !form.platform ||
-      form.averageDailyDeliveries === "" ||
-      form.workHoursPerDay === ""
-    ) {
-      toast.error("Select a plan and complete your rider shift details");
+    if (!selectedPlanKey) {
+      toast.error("Select a policy plan before payment");
+      return;
+    }
+    if (!form.platform) {
+      toast.error("Select your delivery platform before payment");
+      return;
+    }
+    if (form.averageDailyDeliveries === "") {
+      toast.error("Enter your average daily deliveries before payment");
+      return;
+    }
+    if (form.workHoursPerDay === "") {
+      toast.error("Enter your daily work hours before payment");
       return;
     }
 
-    if (Number(form.averageDailyDeliveries) <= 0 || Number(form.workHoursPerDay) <= 0) {
-      toast.error("Daily deliveries and work hours must be positive numbers");
+    const deliveriesNum = Number(form.averageDailyDeliveries);
+    const hoursNum = Number(form.workHoursPerDay);
+    if (!Number.isFinite(deliveriesNum) || deliveriesNum <= 0) {
+      toast.error("Average daily deliveries must be greater than 0");
+      return;
+    }
+    if (!Number.isFinite(hoursNum) || hoursNum <= 0 || hoursNum > 24) {
+      toast.error("Work hours per day must be greater than 0 and at most 24");
       return;
     }
 
     setBuying(true);
     try {
+      const metaCities = policyMeta?.cities || [];
       let finalCoords = coords;
       let finalCity = form.city;
       let finalPincode = form.pincode;
@@ -218,16 +260,46 @@ const PolicyPage = () => {
         }));
         finalCity = finalCity || geo.city;
         finalPincode = finalPincode || geo.pincode;
-        setForm((prev) => ({
-          ...prev,
-          city: finalCity,
-          pincode: finalPincode
-        }));
       }
 
-      if (!finalCity || !finalPincode) {
-        toast.error("Tap Detect location first so we can verify your city");
-        setBuying(false);
+      if (!finalCoords) {
+        toast.error("Tap Detect location to capture your GPS coordinates");
+        return;
+      }
+
+      const resolved = resolveSupportedCity({
+        detectedCity: finalCity,
+        lat: finalCoords.lat,
+        lon: finalCoords.lon,
+        cities: metaCities
+      });
+      if (resolved.city && (!findCityByName(finalCity, metaCities) || resolved.source === "alias")) {
+        finalCity = resolved.city.name;
+      }
+
+      setForm((prev) => ({
+        ...prev,
+        city: finalCity,
+        pincode: finalPincode
+      }));
+
+      if (!finalCity) {
+        toast.error("Could not detect your city from GPS. Tap Re-detect location or update your city in Profile.");
+        return;
+      }
+      if (!finalPincode) {
+        toast.error("Could not detect your pincode from GPS. Update your pincode in Profile or tap Re-detect location.");
+        return;
+      }
+
+      const detectedCityIssue = formatCityIssue({
+        cityName: finalCity,
+        lat: finalCoords.lat,
+        lon: finalCoords.lon,
+        cities: metaCities
+      });
+      if (detectedCityIssue) {
+        toast.error(detectedCityIssue);
         return;
       }
 
@@ -235,8 +307,8 @@ const PolicyPage = () => {
         city: finalCity,
         pincode: finalPincode,
         platform: form.platform,
-        averageDailyDeliveries: Number(form.averageDailyDeliveries),
-        workHoursPerDay: Number(form.workHoursPerDay),
+        averageDailyDeliveries: deliveriesNum,
+        workHoursPerDay: hoursNum,
         lat: finalCoords.lat,
         lon: finalCoords.lon,
         plan: selectedPlanKey
@@ -273,12 +345,22 @@ const PolicyPage = () => {
   };
 
   const selectedPlanObj = plans.find((p) => p.name === selectedPlanKey) || plans[0];
-  const cities = policyMeta?.cities || [];
+  const cities = useMemo(() => policyMeta?.cities || [], [policyMeta]);
   const platforms = policyMeta?.platforms || [];
   const defaultPlanKey = policyMeta?.defaultPlan || plans?.[0]?.name || "silver";
   const paymentGateway = policyMeta?.paymentGateway || null;
-  const selectedCity = cities.find(
-    (city) => city.name.toLowerCase() === String(form.city || "").toLowerCase()
+  const selectedCity = findCityByName(form.city, cities)?.city || null;
+  const cityIssue = useMemo(
+    () =>
+      form.city && cities.length > 0
+        ? formatCityIssue({
+            cityName: form.city,
+            lat: coords?.lat,
+            lon: coords?.lon,
+            cities
+          })
+        : null,
+    [form.city, coords?.lat, coords?.lon, cities]
   );
   const getPlanPrice = (plan) =>
     selectedCity
@@ -291,13 +373,18 @@ const PolicyPage = () => {
 
   const handleSubmitManualPayment = async (event) => {
     event.preventDefault();
-    const cleanUtr = manualUtr.trim().toUpperCase();
+    const rawUtr = manualUtr.trim();
+    if (!rawUtr) {
+      toast.error("Enter your UPI transaction reference (UTR)");
+      return;
+    }
+    const cleanUtr = rawUtr.toUpperCase();
     if (!/^[A-Z0-9-]{4,80}$/.test(cleanUtr)) {
-      toast.error("Enter a valid UTR / transaction reference");
+      toast.error("Enter a valid UTR / transaction reference (4–80 letters, numbers, or hyphens)");
       return;
     }
     if (!selectedPlanKey) {
-      toast.error("Select a plan first");
+      toast.error("Select a policy plan before submitting payment");
       return;
     }
     setManualSubmitting(true);
@@ -602,6 +689,11 @@ const PolicyPage = () => {
                           ? `${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}${accuracy != null ? ` · ${formatAccuracy(accuracy)}` : ""}`
                           : "GPS"}
                       </p>
+                      {cityIssue && (
+                        <p className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
+                          {cityIssue}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <button

@@ -9,7 +9,13 @@ import ThemeToggle from "../components/ThemeToggle";
 import { useAuth } from "../context/AuthContext";
 import usePolicyMeta from "../hooks/usePolicyMeta";
 import { readAndCompressImage } from "../utils/imageUpload";
-import { formatAccuracy, getAccurateLocation, reverseGeocode } from "../utils/location";
+import {
+  formatAccuracy,
+  formatCityIssue,
+  getAccurateLocation,
+  resolveSupportedCity,
+  reverseGeocode
+} from "../utils/location";
 
 const Onboarding = () => {
   const { isSignedIn, isOnboarded, isAdmin, clerkUser, refreshProfile } = useAuth();
@@ -18,7 +24,10 @@ const Onboarding = () => {
   const fileInputRef = useRef(null);
 
   const platformOptions = meta?.platforms || [];
-  const cityOptions = (meta?.cities || []).map((city) =>
+  const metaCities = meta?.cities || [];
+  const metaCitiesRef = useRef(metaCities);
+  metaCitiesRef.current = metaCities;
+  const cityOptions = metaCities.map((city) =>
     typeof city === "string" ? city : city.name
   );
   const [formData, setFormData] = useState({
@@ -69,11 +78,20 @@ const Onboarding = () => {
       } catch {
         // Coordinates captured even if reverse geocode is unavailable
       }
+      const resolved = detected.city
+        ? resolveSupportedCity({
+            detectedCity: detected.city,
+            lat,
+            lon,
+            cities: metaCitiesRef.current
+          })
+        : { city: null };
+      const normalizedCity = resolved.city?.name || detected.city;
       setFormData((prev) => ({
         ...prev,
         lat,
         lon,
-        city: detected.city || prev.city,
+        city: normalizedCity || prev.city,
         pincode: detected.pincode || prev.pincode
       }));
       setErrors((prev) => ({ ...prev, location: "" }));
@@ -143,7 +161,18 @@ const Onboarding = () => {
     if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(formData.upiId.trim())) {
       newErrors.upiId = "Enter a valid UPI ID";
     }
-    if (!formData.city.trim()) newErrors.city = "City is required";
+    const trimmedCity = formData.city.trim();
+    if (!trimmedCity) {
+      newErrors.city = "City is required";
+    } else if (metaCities.length > 0) {
+      const cityIssue = formatCityIssue({
+        cityName: trimmedCity,
+        lat: formData.lat,
+        lon: formData.lon,
+        cities: metaCities
+      });
+      if (cityIssue) newErrors.city = cityIssue;
+    }
     if (!formData.pincode.trim()) newErrors.pincode = "Pincode is required";
     if (
       !formData.platform ||
@@ -151,17 +180,21 @@ const Onboarding = () => {
     ) {
       newErrors.platform = "Please select a delivery platform";
     }
-    if (!formData.averageDailyDeliveries || Number(formData.averageDailyDeliveries) <= 0) {
-      newErrors.averageDailyDeliveries = "Enter valid daily deliveries";
+    if (formData.averageDailyDeliveries === "" || formData.averageDailyDeliveries == null) {
+      newErrors.averageDailyDeliveries = "Average daily deliveries is required";
+    } else if (Number(formData.averageDailyDeliveries) <= 0) {
+      newErrors.averageDailyDeliveries = "Average daily deliveries must be greater than 0";
     }
-    if (!formData.workHoursPerDay || Number(formData.workHoursPerDay) <= 0) {
-      newErrors.workHoursPerDay = "Enter valid work hours";
+    if (formData.workHoursPerDay === "" || formData.workHoursPerDay == null) {
+      newErrors.workHoursPerDay = "Work hours per day is required";
+    } else if (Number(formData.workHoursPerDay) <= 0 || Number(formData.workHoursPerDay) > 24) {
+      newErrors.workHoursPerDay = "Work hours per day must be greater than 0 and at most 24";
     }
     if (formData.lat == null || formData.lon == null) {
       newErrors.location = "Automatic location detection is required";
     }
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return newErrors;
   };
 
   const handleChange = (event) => {
@@ -174,10 +207,23 @@ const Onboarding = () => {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!validate()) {
-      toast.error("Please complete all required fields");
+    const validationErrors = validate();
+    const firstError = Object.values(validationErrors)[0];
+    if (firstError) {
+      toast.error(firstError);
       return;
     }
+
+    const resolvedCity = resolveSupportedCity({
+      detectedCity: formData.city.trim(),
+      lat: Number(formData.lat),
+      lon: Number(formData.lon),
+      cities: metaCities
+    });
+    const canonicalCityName =
+      resolvedCity.city && (resolvedCity.source === "name" || resolvedCity.source === "alias")
+        ? resolvedCity.city.name
+        : formData.city.trim();
 
     setLoading(true);
     try {
@@ -194,7 +240,7 @@ const Onboarding = () => {
         ...(avatarPreview?.startsWith("data:image/") ? { avatarUrl: avatarPreview } : {}),
         phone: formData.phone.trim(),
         upiId: formData.upiId.trim(),
-        city: formData.city.trim(),
+        city: canonicalCityName,
         pincode: formData.pincode.trim(),
         platform: formData.platform,
         averageDailyDeliveries: String(formData.averageDailyDeliveries),
