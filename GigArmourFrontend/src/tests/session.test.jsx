@@ -128,6 +128,86 @@ describe("Role-Based Session Lifecycle (Frontend)", () => {
     expect(seenAuthHeaders.filter((h) => h.includes("Bearer fresh_token_xyz")).length).toBe(3);
   });
 
+  it("does not replay a request when refresh reports an anonymous session", async () => {
+    setAccessToken("expired_token");
+    const refreshMock = vi.fn().mockResolvedValue(null);
+    const authFailureMock = vi.fn();
+    setRefreshHandler(refreshMock);
+    setAuthFailureHandler(authFailureMock);
+    api.defaults.adapter = async (config) => {
+      if (config.headers?.Authorization === "Bearer expired_token") {
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, {}, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: {},
+          config,
+          data: {}
+        });
+      }
+
+      return {
+        data: { ok: true },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config
+      };
+    };
+
+    await expect(api.get("/claims/my-claims")).rejects.toThrow(
+      "Refresh did not return an access token"
+    );
+    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(authFailureMock).toHaveBeenCalledOnce();
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it("clears frontend auth state for an anonymous refresh response", async () => {
+    const { AuthProvider, useAuth } = await import("../context/AuthContext");
+    setAccessToken("stale_token");
+    api.defaults.adapter = async (config) => {
+      if (config.url === "/claims/my-claims") {
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, {}, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: {},
+          config,
+          data: {}
+        });
+      }
+
+      return {
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+        data: { authenticated: false, accessToken: null }
+      };
+    };
+
+    const TestConsumer = () => {
+      const auth = useAuth();
+      return <div data-testid="auth-status">{auth.status}</div>;
+    };
+
+    render(
+      <AuthProvider>
+        <TestConsumer />
+      </AuthProvider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("auth-status")).toHaveTextContent("unauthenticated")
+    );
+    expect(getAccessToken()).toBeNull();
+
+    await expect(api.get("/claims/my-claims")).rejects.toThrow(
+      "Refresh did not return an access token"
+    );
+    expect(getAccessToken()).toBeNull();
+    expect(screen.getByTestId("auth-status")).toHaveTextContent("unauthenticated");
+  });
+
   it("triggers admin 60s countdown modal immediately on visibilitychange after 19m+ idle", async () => {
     const { AuthProvider, useAuth, ADMIN_WARNING_AT_MS } = await import("../context/AuthContext");
 
