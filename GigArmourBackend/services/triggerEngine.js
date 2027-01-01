@@ -1,5 +1,3 @@
-const axios = require("axios");
-
 const Claim = require("../models/Claim");
 const Policy = require("../models/Policy");
 const RiskProfile = require("../models/RiskProfile");
@@ -9,29 +7,13 @@ const { estimateAqiFromPm25 } = require("./premiumEngine");
 const { getCityByName } = require("../config/cities");
 
 const fetchRealtimeWeather = async (location) => {
-  if (process.env.USE_MOCK_EXTERNAL_APIS === "true" || process.env.NODE_ENV === "test" || !process.env.TOMORROW_API_KEY) {
-    const cityName = String(location).replace(/ India$/, "");
-    const hash = [...cityName].reduce((n, c) => (n + c.charCodeAt(0)) % 1000, 0);
-    return {
-      rainIntensity: hash % 25,
-      temperature: 24 + (hash % 18),
-      // Match Tomorrow.io metric units (km) so downstream *1000 yields meters
-      visibility: (1000 + (hash % 4000)) / 1000,
-      particulateMatter25: 20 + (hash % 80),
-      aqiEPA: 90 + (hash % 180)
-    };
+  const weatherService = require("./weatherService");
+  if (typeof location === "string" && location.includes(",")) {
+    const [lat, lon] = location.split(",").map(Number);
+    return weatherService.getWeatherForLocation({ lat, lon });
   }
-  const response = await axios.get("https://api.tomorrow.io/v4/weather/realtime", {
-    params: {
-      location,
-      fields:
-        "rainIntensity,temperature,visibility,particulateMatter25,aqiEPA,precipitationProbability",
-      units: "metric",
-      apikey: process.env.TOMORROW_API_KEY
-    }
-  });
-
-  return response.data?.data?.values || {};
+  const city = String(location || "").replace(/ India$/, "");
+  return weatherService.getWeatherForLocation({ city });
 };
 
 const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
@@ -159,12 +141,31 @@ const evaluateTriggers = async (userId, weatherSnapshot, options = {}) => {
       threshold: entry.threshold,
       claimAmount: entry.payout,
       payoutAmount: entry.payout,
+      ipHash: options.ipHash || user.lastIpHash || null,
+      deviceFingerprint: options.deviceFingerprint || user.deviceFingerprint || null,
+      weatherSnapshot: {
+        provider: weatherSnapshot.provider || "unknown",
+        source: weatherSnapshot.source || weatherSnapshot.provider || "unknown",
+        rainIntensity: weatherSnapshot.rainIntensity || 0,
+        precipitationIntensity:
+          weatherSnapshot.precipitationIntensity ?? (weatherSnapshot.rainIntensity || 0) * 3,
+        dailyRainMm,
+        temperature,
+        visibility,
+        finalAQI,
+        secondaryWeatherSnapshot: weatherSnapshot.secondaryWeatherSnapshot || null
+      },
       status: "pending_approval",
       riskScore,
       fraudFlags: []
     });
 
-    const fraudResult = await fraudDetectionService.calculateFraudRiskScore(claim, user);
+    const fraudResult = await fraudDetectionService.calculateFraudRiskScore(claim, user, {
+      currentCoordinates: options.currentCoordinates,
+      gpsMetadata: options.gpsMetadata,
+      primaryWeatherSnapshot: weatherSnapshot,
+      secondaryWeatherSnapshot: weatherSnapshot.secondaryWeatherSnapshot
+    });
 
     if (fraudResult.band === "auto_approved") {
       pendingApproval += 1;
@@ -193,18 +194,20 @@ const checkTriggersForUser = async (userId, coords, options = {}) => {
     return { triggered: false, claims: [], weatherSnapshot: null };
   }
 
-  const locationParam =
-    coords?.lat && coords?.lon
-      ? `${coords.lat},${coords.lon}`
-      : user.location?.lat && user.location?.lon
-        ? `${user.location.lat},${user.location.lon}`
-        : `${user.city} India`;
-
-  const values = await fetchRealtimeWeather(locationParam);
+  const currentCoordinates =
+    Number.isFinite(coords?.lat) && Number.isFinite(coords?.lon)
+      ? { lat: coords.lat, lon: coords.lon }
+      : Number.isFinite(user.location?.lat) && Number.isFinite(user.location?.lon)
+        ? { lat: user.location.lat, lon: user.location.lon }
+        : null;
+  const weatherService = require("./weatherService");
+  const values = await weatherService.getWeatherForLocation({
+    city: user.city,
+    ...(currentCoordinates || {})
+  });
   const rainIntensity = values.rainIntensity || 0;
   const temperature = values.temperature || 0;
-  // Tomorrow.io returns visibility in kilometers (metric); policy thresholds are in meters
-  const visibility = Math.round((values.visibility || 0) * 1000);
+  const visibility = values.visibility || 0;
   const pm25 = values.particulateMatter25 || 0;
   const aqiEPA = values.aqiEPA;
   const computedAQI = estimateAqiFromPm25(pm25);
@@ -213,24 +216,51 @@ const checkTriggersForUser = async (userId, coords, options = {}) => {
   const result = await evaluateTriggers(
     userId,
     {
+      provider: values.provider,
+      source: values.source,
       rainIntensity,
+      precipitationIntensity:
+        values.precipitationIntensity ?? rainIntensity * 3,
+      dailyRainMm: values.dailyRainMm,
       temperature,
       visibility,
-      finalAQI
+      finalAQI,
+      secondaryWeatherSnapshot: values.secondaryWeatherSnapshot || null
     },
-    options
+    {
+      ...options,
+      currentCoordinates,
+      ipHash: options.ipHash || user.lastIpHash,
+      deviceFingerprint: options.deviceFingerprint || user.deviceFingerprint
+    }
   );
+
+  if (Number.isFinite(coords?.lat) && Number.isFinite(coords?.lon)) {
+    const updatedAt = new Date();
+    await User.findByIdAndUpdate(userId, {
+      $set: {
+        location: { lat: coords.lat, lon: coords.lon },
+        locationUpdatedAt: updatedAt,
+        lastKnownLocation: { lat: coords.lat, lng: coords.lon, updatedAt }
+      }
+    });
+  }
 
   return {
     triggered: result.claims.length > 0,
     claims: result.claims,
     weatherSnapshot: {
       rainIntensity,
+      precipitationIntensity: values.precipitationIntensity ?? rainIntensity * 3,
+      dailyRainMm: values.dailyRainMm,
       temperature,
       visibility,
       finalAQI,
-      lat: coords?.lat ?? user.location?.lat ?? null,
-      lon: coords?.lon ?? user.location?.lon ?? null
+      source: values.source,
+      provider: values.provider,
+      secondaryWeatherSnapshot: values.secondaryWeatherSnapshot || null,
+      lat: currentCoordinates?.lat ?? null,
+      lon: currentCoordinates?.lon ?? null
     }
   };
 };
@@ -261,11 +291,16 @@ const checkTriggersForAll = async () => {
   for (const [cityName, cityPolicies] of policiesByCity) {
     const snapshot = await weatherService.getCurrentWeatherByCity(cityName);
     const weatherSnapshot = {
+      provider: snapshot.provider,
+      source: snapshot.source,
       rainIntensity: snapshot.rainIntensity || 0,
+      precipitationIntensity:
+        snapshot.precipitationIntensity ?? (snapshot.rainIntensity || 0) * 3,
       dailyRainMm: snapshot.dailyRainMm || 0,
       temperature: snapshot.temperature || 0,
-      visibility: Math.round((snapshot.visibility || 0) * 1000),
-      finalAQI: snapshot.finalAQI ?? snapshot.aqiEPA ?? 0
+      visibility: snapshot.visibility || 0,
+      finalAQI: snapshot.finalAQI ?? snapshot.aqiEPA ?? 0,
+      secondaryWeatherSnapshot: snapshot.secondaryWeatherSnapshot || null
     };
 
     for (const policy of cityPolicies.values()) {
@@ -284,5 +319,6 @@ const checkTriggersForAll = async () => {
 module.exports = {
   checkTriggersForUser,
   checkTriggersForAll,
-  evaluateTriggers
+  evaluateTriggers,
+  fetchRealtimeWeather
 };

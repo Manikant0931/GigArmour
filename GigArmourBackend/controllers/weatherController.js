@@ -1,4 +1,6 @@
+const crypto = require("crypto");
 const weatherService = require("../services/weatherService");
+const triggerEngine = require("../services/triggerEngine");
 const Policy = require("../models/Policy");
 const { logAdminAction } = require("../services/auditLogService");
 const { CITIES } = require("../config/cities");
@@ -13,7 +15,35 @@ const weatherController = {
       const snapshot = await weatherService.getCurrentWeatherByCity(city);
       return res.status(200).json({ snapshot });
     } catch (error) {
-      return res.status(500).json({ message: "Unable to fetch weather" });
+      if (error.message.startsWith("Live weather is not configured.")) {
+        return res.status(503).json({ message: error.message });
+      }
+      console.error("[WeatherController] Current weather lookup failed:", error.message);
+      return res.status(502).json({ message: "Live weather provider is unavailable" });
+    }
+  },
+  cronCheck: async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) {
+      return res.status(503).json({ message: "Weather cron is not configured" });
+    }
+
+    const expected = Buffer.from(`Bearer ${secret}`);
+    const supplied = Buffer.from(
+      typeof req.headers.authorization === "string" ? req.headers.authorization : ""
+    );
+    const expectedDigest = crypto.createHash("sha256").update(expected).digest();
+    const suppliedDigest = crypto.createHash("sha256").update(supplied).digest();
+    if (!crypto.timingSafeEqual(expectedDigest, suppliedDigest)) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    try {
+      const claims = await triggerEngine.checkTriggersForAll();
+      return res.status(200).json({ message: "Weather trigger check completed", claimsCreated: claims.length });
+    } catch (error) {
+      console.error("[WeatherController] Cron trigger check failed:", error.message);
+      return res.status(500).json({ message: "Weather trigger check failed" });
     }
   },
   simulateWeather: async (req, res) => {
