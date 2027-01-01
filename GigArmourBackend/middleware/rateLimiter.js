@@ -23,6 +23,11 @@ const triggerLimiter = createLimiter(10, (req) => {
   const ip = req.ip || req.socket?.remoteAddress || "127.0.0.1";
   return userId ? `user:${userId}` : ipKeyGenerator(ip);
 });
+const locationLimiter = createLimiter(30, (req) => {
+  const userId = req.user?._id || req.user?.id || req.clerkId;
+  const ip = req.ip || req.socket?.remoteAddress || "127.0.0.1";
+  return userId ? `loc:${userId}` : `loc:${ipKeyGenerator(ip)}`;
+});
 const generalLimiter = createLimiter(120);
 
-module.exports = { strictLimiter, triggerLimiter, generalLimiter };
+module.exports = { strictLimiter, triggerLimiter, locationLimiter, generalLimiter };

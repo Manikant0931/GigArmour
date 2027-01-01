@@ -1,3 +1,5 @@
+import api from "../services/api";
+
 export const getAccurateLocation = ({
   desiredAccuracy = 100,
   maxWaitMs = 8000
@@ -88,40 +90,17 @@ export const getAccurateLocation = ({
 };
 
 export const reverseGeocode = async (lat, lon) => {
-  const params = new URLSearchParams({
-    format: "jsonv2",
-    lat: String(lat),
-    lon: String(lon),
-    addressdetails: "1",
-    zoom: "18",
-    "accept-language": "en"
+  const response = await api.get("/location/reverse", {
+    params: { lat, lon }
   });
-
-  const response = await fetch(
-    `https://nominatim.openstreetmap.org/reverse?${params.toString()}`,
-    { headers: { Accept: "application/json" } }
-  );
-
-  if (!response.ok) {
-    throw new Error("Reverse geocoding failed");
-  }
-
-  const data = await response.json();
-  const addr = data?.address || {};
-
+  const data = response?.data || {};
   return {
-    city:
-      addr.city ||
-      addr.town ||
-      addr.municipality ||
-      addr.village ||
-      addr.suburb ||
-      addr.city_district ||
-      addr.state_district ||
-      addr.county ||
-      "",
-    pincode: addr.postcode || "",
-    area: addr.neighbourhood || addr.suburb || addr.road || ""
+    city: data.city || "",
+    pincode: data.pincode || "",
+    area: data.area || "",
+    state: data.state || "",
+    formattedAddress: data.formattedAddress || "",
+    provider: data.provider || ""
   };
 };
 

@@ -18,6 +18,7 @@ const claimsRoutes = require("./routes/claims");
 const weatherRoutes = require("./routes/weather");
 const payoutRoutes = require("./routes/payout");
 const adminRoutes = require("./routes/admin");
+const locationRoutes = require("./routes/location");
 const triggerEngine = require("./services/triggerEngine");
 
 const requiredEnv = ["MONGO_URI", "CLERK_SECRET_KEY", "CLERK_PUBLISHABLE_KEY"];
@@ -145,6 +146,7 @@ app.use("/api/claims", claimsRoutes);
 app.use("/api/weather", weatherRoutes);
 app.use("/api/payout", payoutRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/location", locationRoutes);
 
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
